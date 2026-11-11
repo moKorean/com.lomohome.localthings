@@ -151,6 +151,24 @@ def table_for(device_type: str | None) -> tuple[Resource, ...]:
     return tuple(overrides.get(r.wrapper, r) for r in RESOURCES)
 
 
+def endpoint_for(href: str, device_type: str | None = None) -> str | None:
+    """The `/devices/<n>/` endpoint serving `href`, or None for one no row claims.
+
+    `to_resources` read backwards for a single href, fanned-out hrefs included,
+    so the two directions cannot name different endpoints — a reader that fetched
+    `operation` for `/power/vs/0` while the translator put it back under
+    `/operational/state/vs/0` would read nothing and look exactly like a board
+    that does not report it.
+
+    None covers `/oic/d` and `/oic/p` as well as anything unmapped: these boards
+    serve no OCF at all, and nginx answers those paths with HTML.
+    """
+    for resource in table_for(device_type):
+        if href == resource.href or href in resource.fan_out.values():
+            return resource.endpoint
+    return None
+
+
 def _canonical_name(name: str, rename: dict) -> str:
     return PREFIX + rename.get(name, name)
 
