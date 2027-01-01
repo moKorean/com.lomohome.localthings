@@ -72,6 +72,9 @@ EVENT_LIKE = {
     "localthings_ac_mode",
     "localthings_fan_mode",
     "localthings_wind_direction",
+    # Turned on at the appliance only, and remote start waits for it: pressing the
+    # button is how somebody hands the machine over to a Flow.
+    "localthings_smart_control",
     "localthings_cooler_door_open",
     "localthings_freezer_door_open",
     "localthings_cvroom_door_open",
@@ -233,6 +236,9 @@ def trigger_cards(capability: str, definition: dict) -> dict:
         if capability.endswith("_door_open"):
             on = {"en": f"{en} opened", "ko": f"{ko} 열림"}
             off = {"en": f"{en} closed", "ko": f"{ko} 닫힘"}
+        if capability == "localthings_smart_control":
+            on = {"en": "Smart control was turned on", "ko": "스마트 제어가 켜짐"}
+            off = {"en": "Smart control was turned off", "ko": "스마트 제어가 꺼짐"}
         return {
             f"{capability}_true": _trigger(capability, definition, on),
             f"{capability}_false": _trigger(capability, definition, off),

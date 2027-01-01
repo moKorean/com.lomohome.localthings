@@ -202,7 +202,7 @@ Homey creates Flow cards for **its own built-in capabilities only**. The 125 thi
 defines had none, so you could not switch a hood's light from a Flow or raise a
 notification from filter wear.
 
-There are now **207 cards** — 49 actions, 125 conditions, 33 triggers.
+There are now **209 cards** — 49 actions, 125 conditions, 35 triggers.
 
 | Kind | Scope |
 |---|---|
@@ -332,6 +332,14 @@ address changes:
 
 Relocation takes a minute or two, during which the device is unavailable. Reserving a
 **static lease** on your router avoids the path entirely.
+
+## Starting a washing machine from a Flow
+
+Use the **Set Cycle** card with *Start*. The machine accepts it only while its own
+**Smart Control** (Remote Control) is on. This app cannot
+turn that on: it is a button on the machine. So load the machine,
+press the button, and let the Flow take over from **Smart control was turned on** — to
+wait for a cheaper hour, for example.
 
 ## Laundry tile indicator
 
@@ -617,7 +625,7 @@ python3 -m venv .venv
 ## Languages
 
 Korean and English are supported, and **any language not declared falls back to
-English** — app name, description, 125 capabilities, 207 Flow cards, settings labels,
+English** — app name, description, 125 capabilities, 209 Flow cards, settings labels,
 three webviews and device names alike. `tests/test_i18n.py` enforces it, because adding
 a Korean string and forgetting the English one is invisible to whoever wrote it.
 

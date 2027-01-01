@@ -192,3 +192,14 @@ def test_the_capability_declares_the_three_values_the_writers_send():
     assert [entry["id"] for entry in definition["values"]] == ["start", "pause", "stop"]
     for entry in definition["values"]:
         assert shared._write_cycle_control(entry["id"], {}) is not None
+
+
+@pytest.mark.parametrize("state", ["true", "false"])
+def test_smart_control_can_start_a_flow(state):
+    """Remote start needs Smart Control, which only the machine's own button turns on
+    (issues #2 and #4). So the button has to be able to start the Flow."""
+    card = json.loads((Path(__file__).parent.parent / ".homeycompose/flow/triggers"
+                       / f"localthings_smart_control_{state}.json").read_text())
+    assert "capabilities=localthings_smart_control" in json.dumps(card)
+    for language in ("en", "ko"):
+        assert "enabled turned" not in card["title"][language]
