@@ -42,6 +42,11 @@ FLOW = APP / ".homeycompose/flow"
 # generator leaves these capabilities alone rather than competing with them.
 HAND_WRITTEN = {"localthings_display_light"}
 
+# The same value under a second name, which Homey needs before it offers a number on a
+# device tile. Cards for it would sit beside the original's on the same appliance, under
+# the same title, and a card cannot be taken back once someone's Flow uses it.
+TILE_ALIASES = {"measure_remaining_minutes"}
+
 # Capabilities whose change is an event a Flow would wait for. Everything else gets
 # no trigger: a settings toggle changing is not an event.
 #
@@ -281,7 +286,7 @@ def build() -> dict[str, dict]:
     cards: dict[str, dict] = {}
     for path in sorted(CAPS.glob("*.json")):
         capability = path.stem
-        if capability in HAND_WRITTEN:
+        if capability in HAND_WRITTEN | TILE_ALIASES:
             continue
         definition = json.loads(path.read_text())
         stem = short(capability)

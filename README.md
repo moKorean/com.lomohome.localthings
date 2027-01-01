@@ -196,7 +196,7 @@ that would mean the same mount failure reaches another setup too.
 
 ## Flow automation
 
-Homey creates Flow cards for **its own built-in capabilities only**. The 124 this app
+Homey creates Flow cards for **its own built-in capabilities only**. The 125 this app
 defines had none, so you could not switch a hood's light from a Flow or raise a
 notification from filter wear.
 
@@ -337,7 +337,7 @@ be selected as the device tile's status indicator. Existing devices gain it on
 refresh after updating the app; no re-pairing is needed. The original
 `localthings_remaining_minutes` capability, Flow cards and Insights history are
 preserved. The indicator uses the same reading, including zero when a cycle finishes.
-It adds no duplicate sensor in the device view or Insights series.
+It adds no duplicate sensor in the device view, Insights series or Flow card.
 
 ## Requirements
 
@@ -613,7 +613,7 @@ python3 -m venv .venv
 ## Languages
 
 Korean and English are supported, and **any language not declared falls back to
-English** — app name, description, 124 capabilities, 207 Flow cards, settings labels,
+English** — app name, description, 125 capabilities, 207 Flow cards, settings labels,
 three webviews and device names alike. `tests/test_i18n.py` enforces it, because adding
 a Korean string and forgetting the English one is invisible to whoever wrote it.
 

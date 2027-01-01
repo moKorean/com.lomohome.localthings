@@ -1,12 +1,13 @@
 """Laundry tile alias: preserve old Flows and reconcile already-paired devices."""
 
-import ast
+import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+import test_observe_state_on_failure as observe_tests
 
 from lib.registry import _REGISTRY_BY_KEY, appliances, shared
 
@@ -15,16 +16,9 @@ OLD = "localthings_remaining_minutes"
 NEW = "measure_remaining_minutes"
 
 
-def _device_method(name):
-    # Execute the real methods without importing Homey's container-only SDK.
-    tree = ast.parse((ROOT / "lib/appliance/device.py").read_text())
-    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
-               and n.name == "ApplianceDevice")
-    method = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef) and n.name == name)
-    namespace = {}
-    exec(compile(ast.Module(body=[method], type_ignores=[]), "<device method>", "exec"),
-         namespace)
-    return namespace[name]
+@pytest.fixture
+def Device():
+    yield from observe_tests.Device.__wrapped__()
 
 
 @pytest.mark.parametrize("reg", [appliances.WASHER, appliances.DRYER])
@@ -62,8 +56,7 @@ def test_manifest_defines_a_numeric_tile_indicator_without_duplicate_history():
 
 
 @pytest.mark.parametrize("reg", [appliances.WASHER, appliances.DRYER])
-@pytest.mark.asyncio
-async def test_existing_device_gains_alias_and_keeps_legacy_on_refresh(reg):
+def test_existing_device_gains_alias_and_keeps_legacy_on_refresh(reg, Device):
     resources = {shared.HREF_OPERATIONAL: {"remainingTime": "00:44:00"}}
     current = [c for c in reg.capabilities(resources) if c != NEW]
     values = {OLD: 45}
@@ -82,28 +75,41 @@ async def test_existing_device_gains_alias_and_keeps_legacy_on_refresh(reg):
 
     device = SimpleNamespace(
         _registry=reg, _resources=resources,
+        _owner_key=None, _session=SimpleNamespace(missing=()),
         get_capabilities=lambda: list(current),
         add_capability=add, remove_capability=remove, log=Mock(),
         register_capability_listener=Mock(), _make_listener=Mock(),
         get_capability_value=values.get, set_capability_value=set_value,
         _note_on_timeline=AsyncMock(), _maybe_trigger=AsyncMock(),
     )
-    sync, apply = _device_method("_sync_capabilities"), _device_method("_apply")
-    await sync(device)
-    assert added == [NEW]
-    assert removed == []
-    assert OLD in current
-    await apply(device, resources, only_href=shared.HREF_OPERATIONAL)
-    assert values[NEW] == values[OLD] == 44
+    sync, apply = Device._sync_capabilities, Device._apply
 
-    # Completion updates both; malformed updates must preserve the last good value.
-    resources[shared.HREF_OPERATIONAL] = {
-        "remainingTime": "00:01:00", "x.com.samsung.da.progress": "Finish"}
-    await apply(device, resources, only_href=shared.HREF_OPERATIONAL)
-    assert values[NEW] == values[OLD] == 0
-    resources[shared.HREF_OPERATIONAL] = {"remainingTime": "invalid"}
-    await apply(device, resources, only_href=shared.HREF_OPERATIONAL)
-    assert values[NEW] == values[OLD] == 0
-    await sync(device)
-    assert added == [NEW]
-    assert removed == []
+    async def run():
+        await sync(device)
+        assert added == [NEW]
+        assert removed == []
+        assert OLD in current
+        await apply(device, resources, only_href=shared.HREF_OPERATIONAL)
+        assert values[NEW] == values[OLD] == 44
+
+        # Completion updates both; malformed updates must preserve the last good value.
+        resources[shared.HREF_OPERATIONAL] = {
+            "remainingTime": "00:01:00", "x.com.samsung.da.progress": "Finish"}
+        await apply(device, resources, only_href=shared.HREF_OPERATIONAL)
+        assert values[NEW] == values[OLD] == 0
+        resources[shared.HREF_OPERATIONAL] = {"remainingTime": "invalid"}
+        await apply(device, resources, only_href=shared.HREF_OPERATIONAL)
+        assert values[NEW] == values[OLD] == 0
+        await sync(device)
+        assert added == [NEW]
+        assert removed == []
+
+    asyncio.run(run())
+
+
+def test_the_alias_has_no_flow_card_of_its_own():
+    """The original's card is on the same appliances, under the same title."""
+    flow = json.loads((ROOT / "app.json").read_text())["flow"]
+    assert not [card["id"] for cards in flow.values() for card in cards
+                if NEW in json.dumps(card)]
+    assert "remaining_minutes_is" in {card["id"] for card in flow["conditions"]}
