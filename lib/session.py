@@ -120,7 +120,7 @@ class Session:
         refusal = None
         for attempt, local_port in enumerate(ports):
             try:
-                self._session = await self._run(build, local_port)
+                self._session = await self._open(build, local_port)
                 break
             except Exception as exc:
                 refused = peer_holds_stale_session(exc)
@@ -147,6 +147,28 @@ class Session:
         self._subscribed.clear()
         if self._to_resubscribe:
             self._resubscribing = asyncio.create_task(self._resubscribe(self._session))
+
+    async def _open(self, build, local_port):
+        """`build` in a worker thread, closing what it returns if nobody waits any more.
+
+        Cancelling does not stop the thread. Its session would otherwise stay open with
+        no owner when a device is removed while it connects. Closed in the background:
+        the caller has been told to stop, and a handshake can take a while to end.
+        """
+        opening = asyncio.ensure_future(self._run(build, local_port))
+        try:
+            # Not shield(), which reports a handshake that fails later as a loop error.
+            await asyncio.wait({opening})
+        except asyncio.CancelledError:
+            opening.add_done_callback(self._close_unclaimed)
+            raise
+        return opening.result()
+
+    def _close_unclaimed(self, opening) -> None:
+        if opening.cancelled() or opening.exception() is not None:
+            return
+        self._log("closing a session that opened after it was no longer wanted")
+        asyncio.get_running_loop().run_in_executor(None, opening.result().close)
 
     async def _resubscribe(self, session) -> None:
         """Register everything again on `session`, letting other requests in between."""
