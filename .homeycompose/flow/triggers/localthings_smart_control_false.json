@@ -1,0 +1,21 @@
+{
+  "title": {
+    "en": "Smart control was turned off",
+    "ko": "스마트 제어가 꺼짐"
+  },
+  "titleFormatted": {
+    "en": "Smart control was turned off",
+    "ko": "스마트 제어가 꺼짐"
+  },
+  "hint": {
+    "en": "Fires on a change, not on every reading that repeats the same value.",
+    "ko": "값이 바뀔 때만 실행됩니다. 같은 값을 다시 읽을 때는 실행되지 않습니다."
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=appliance&capabilities=localthings_smart_control"
+    }
+  ]
+}

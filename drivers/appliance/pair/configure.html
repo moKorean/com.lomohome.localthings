@@ -84,18 +84,6 @@
   }
   .manual-cta .meta { margin: 0; }
   .manual-cta button { margin-top: 10px; }
-  .host-row { display: flex; align-items: stretch; gap: 0; }
-  .host-prefix {
-    display: flex; align-items: center; padding: 0 2px 0 10px;
-    border: 1px solid var(--border); border-right: 0;
-    border-radius: 6px 0 0 6px; background: #eeeef2; color: var(--muted);
-    font-family: ui-monospace, Menlo, monospace; font-size: 15px;
-    white-space: nowrap;
-  }
-  .host-prefix:not(.hidden) + #host {
-    border-radius: 0 6px 6px 0; font-family: ui-monospace, Menlo, monospace;
-  }
-  #host { min-width: 0; }
 </style>
 
 <div class="wrap">
@@ -131,15 +119,10 @@
     <h2 id="t-host-title"></h2>
     <p id="t-host-lede"></p>
     <label id="t-host-label"></label>
-    <!-- Split so only the last octet has to be typed. The prefix is the Homey's own
-         subnet, which is where an appliance on the same LAN necessarily is. Typing a
-         dot into the octet field switches it back to accepting a whole address, for
-         the case where it is not. -->
-    <div class="host-row">
-      <span id="host-prefix" class="host-prefix hidden"></span>
-      <input type="text" id="host" inputmode="numeric" autocomplete="off"
-             spellcheck="false" />
-    </div>
+    <!-- Opens with the Homey's own subnet filled in, so an appliance beside it needs
+         only its last number. All of it can be edited, for one on another subnet. -->
+    <input type="text" id="host" inputmode="decimal" autocomplete="off"
+           placeholder="192.168.1.90" spellcheck="false" />
     <p class="meta" id="t-host-note"></p>
     <button id="btn-connect"><span id="t-connect"></span></button>
     <div id="msg" class="msg"></div>
@@ -192,12 +175,13 @@
   var started = false;
   var LANG = 'en';
   // The Homey's own subnet base, e.g. '192.168.1'. Empty when detection failed, in
-  // which case the manual field asks for a whole address instead of an octet.
+  // which case the manual field opens empty.
   var SUBNET = '';
 
   var STRINGS = {
     en: {
-      hostNoteOctet: 'Only the last number — your Homey is on this subnet, so the appliance is too. To reach a different subnet, type the whole address.',
+      hostNoteOctet: 'If the appliance is on the same subnet as your Homey, only the last number is missing. If it is on another one, change the whole address.',
+      hostNoteRouting: 'An appliance on another subnet works only if your router lets Homey reach that subnet, including over UDP.',
       hostNoteFull: 'The whole address, for example 192.168.1.90.',
       badHost: '{0} is not a valid address.',
       reportTitle: 'Help add support for this appliance',
@@ -233,7 +217,7 @@
       unknownSub: '{0} · {1} resources · cannot be added yet',
       manualHint: 'The scan does not find every appliance — some answer only on ports it skips, and some stay silent. Entering an address by hand always works.',
       othersTitle: '{0} other devices answered but could not be identified',
-      otherSamsung: '{0} — a Samsung device this app cannot talk to (older firmware, most likely)',
+      otherSamsung: '{0} — a Samsung device that did not connect. Add by IP address tries longer and says what went wrong',
       otherUnknown: '{0} — probably another vendor\u2019s device (MAC {1})',
       otherNoMac: '{0} — could not be identified',
       manual: 'Add by IP address',
@@ -261,6 +245,7 @@
       stage_read: 'Connected. Reading the appliance…',
       stage_cause: 'No connection. Finding out why…',
       stage_search: 'It is there, but not on the usual ports. Trying the others. This can take five minutes…',
+      stage_fragmented: 'No answer. Waiting a moment, then trying a way of connecting that some appliances need…',
       stage_waiting: 'An earlier attempt at this address is still finishing. Waiting for it…',
       elapsed: '({0} s)',
       attemptLost: 'The app no longer knows about this attempt. Try again.',
@@ -270,7 +255,8 @@
       keyNoCertificate: 'If your appliance uses an owner key, it can be added without a certificate.',
     },
     ko: {
-      hostNoteOctet: '마지막 숫자만 입력하세요. Homey가 이 서브넷에 있으니 가전도 같은 서브넷에 있습니다. 다른 서브넷이라면 주소 전체를 입력하세요.',
+      hostNoteOctet: '가전이 Homey와 같은 서브넷에 있으면 마지막 숫자만 더 입력하세요. 다른 서브넷에 있으면 주소 전체를 바꿔 입력하세요.',
+      hostNoteRouting: '다른 서브넷의 가전은 공유기가 Homey에서 그 서브넷으로 가는 통신(UDP 포함)을 허용할 때만 연결됩니다.',
       hostNoteFull: '주소 전체를 입력하세요. 예: 192.168.1.90',
       badHost: '{0} 은(는) 올바른 주소가 아닙니다.',
       reportTitle: '이 가전의 지원 추가에 도움 주기',
@@ -306,7 +292,7 @@
       unknownSub: '{0} · 리소스 {1}개 · 아직 추가할 수 없습니다',
       manualHint: '검색이 모든 가전을 찾아내지는 못합니다 — 검색이 건너뛴 포트로만 응답하거나 아예 조용한 기기가 있습니다. IP를 직접 입력하면 항상 됩니다.',
       othersTitle: '응답했지만 확인되지 않은 기기 {0}대',
-      otherSamsung: '{0} — 삼성 기기이지만 이 앱이 통신할 수 없습니다 (구형 펌웨어일 가능성이 높습니다)',
+      otherSamsung: '{0} — 삼성 기기이지만 연결되지 않았습니다. IP 주소로 추가하면 더 오래 시도하고 원인을 알려 줍니다',
       otherUnknown: '{0} — 다른 제조사 기기로 보입니다 (MAC {1})',
       otherNoMac: '{0} — 확인할 수 없었습니다',
       manual: 'IP 주소로 추가',
@@ -334,6 +320,7 @@
       stage_read: '연결되었습니다. 가전 상태를 읽는 중…',
       stage_cause: '연결되지 않아 원인을 확인하는 중…',
       stage_search: '기기는 있지만 평소 쓰는 포트에서 답하지 않습니다. 나머지 포트를 확인하는 중이며 5분까지 걸릴 수 있습니다…',
+      stage_fragmented: '응답이 없습니다. 잠시 기다린 뒤 일부 가전에 필요한 다른 방식으로 연결해 봅니다…',
       stage_waiting: '이 주소로 먼저 시작한 시도가 끝나기를 기다리는 중…',
       elapsed: '({0}초)',
       attemptLost: '앱이 이 연결 시도를 더 이상 알지 못합니다. 다시 시도하세요.',
@@ -348,7 +335,8 @@
   // What they say differently, in place of the lines above.
   var OWNER_KEY_ONLY = {
     en: {
-      hostNoteOctet: 'Only the last number — your Homey is on this subnet, so the device is too. To reach a different subnet, type the whole address.',
+      hostNoteOctet: 'If the device is on the same subnet as your Homey, only the last number is missing. If it is on another one, change the whole address.',
+      hostNoteRouting: 'A device on another subnet works only if your router lets Homey reach that subnet, including over UDP.',
       probeFailed: 'Could not reach the device. {0}',
       hostTitle: 'Add a soundbar or TV',
       hostLede: 'Switch the device on first. The port is detected automatically. Find the address in your router’s client list.',
@@ -361,7 +349,8 @@
       stage_read: 'Connected. Reading the device…',
     },
     ko: {
-      hostNoteOctet: '마지막 숫자만 입력하세요. Homey가 이 서브넷에 있으니 기기도 같은 서브넷에 있습니다. 다른 서브넷이라면 주소 전체를 입력하세요.',
+      hostNoteOctet: '기기가 Homey와 같은 서브넷에 있으면 마지막 숫자만 더 입력하세요. 다른 서브넷에 있으면 주소 전체를 바꿔 입력하세요.',
+      hostNoteRouting: '다른 서브넷의 기기는 공유기가 Homey에서 그 서브넷으로 가는 통신(UDP 포함)을 허용할 때만 연결됩니다.',
       probeFailed: '기기에 연결하지 못했습니다. {0}',
       hostTitle: '사운드바 또는 TV 추가',
       hostLede: '먼저 기기를 켜 두세요. 포트는 자동으로 찾습니다. 주소는 공유기의 접속 기기 목록에서 확인할 수 있습니다.',
@@ -387,7 +376,7 @@
     connect = connectKey;
     document.getElementById('host').addEventListener('change', function () {
       var host = resolvedHost();
-      if (validHost(host, hostWasPrefixed())) suggestIdentity(host);
+      if (validHost(host)) suggestIdentity(host);
     });
     openKeyForm();
   }
@@ -457,19 +446,10 @@
     setText('t-host-title', t('hostTitle'));
     setText('t-host-lede', t('hostLede'));
     setText('t-host-label', t('hostLabel'));
-    setText('t-host-note', SUBNET ? t('hostNoteOctet') : t('hostNoteFull'));
-    var prefix = document.getElementById('host-prefix');
+    setText('t-host-note', (SUBNET ? t('hostNoteOctet') : t('hostNoteFull'))
+      + ' ' + t('hostNoteRouting'));
     var field = document.getElementById('host');
-    if (SUBNET) {
-      setText('host-prefix', SUBNET + '.');
-      show('host-prefix', true);
-      field.placeholder = '90';
-      field.setAttribute('maxlength', '15');
-    } else {
-      show('host-prefix', false);
-      field.placeholder = '192.168.1.90';
-      field.removeAttribute('maxlength');
-    }
+    if (SUBNET && !field.value) field.value = SUBNET + '.';
     setText('t-connect', t('connect'));
     applyKeyStrings();
     setText('t-key-connect', t('keyConnect'));
@@ -581,8 +561,7 @@
       enter.className = 'secondary';
       enter.textContent = t('keyEnter');
       enter.addEventListener('click', function () {
-        document.getElementById('host').value = SUBNET && o.host.indexOf(SUBNET + '.') === 0
-          ? o.host.slice(SUBNET.length + 1) : o.host;
+        document.getElementById('host').value = o.host;
         show('search-step', false);
         show('host-step', true);
         openKeyForm();
@@ -715,47 +694,34 @@
     el.textContent = text;
   }
 
-  // The field holds only the last octet while a prefix is shown. A value containing
-  // a dot is taken as a whole address regardless, so an appliance on a different
-  // subnet is still reachable without a second input to find.
-  // Whitespace and edge dots are stripped rather than treated as input. The field
-  // sits directly after a prefix ending in '.', so typing '.185' is the natural
-  // mistake to make — and rejecting it, or worse reading it as a whole address
-  // because it contains a dot, is not a useful answer to an address that is
-  // perfectly clear. Only a dot *between* numbers means "this is a full address".
+  // Edge dots are stripped rather than refused, and a comma is read as the dot some
+  // phones do not offer.
   function normalizeTyped(raw) {
-    return String(raw == null ? '' : raw).trim().replace(/^\.+/, '').replace(/\.+$/, '').trim();
+    return String(raw == null ? '' : raw).trim().replace(/,/g, '.')
+      .replace(/^\.+/, '').replace(/\.+$/, '').trim();
   }
 
+  // A lone number is the last one of an address on the Homey's own subnet, and that
+  // subnet by itself is the field as it opened.
   function resolvedHost() {
     var typed = normalizeTyped(document.getElementById('host').value);
-    if (!typed) return '';
-    if (typed.indexOf('.') !== -1) return typed;
-    if (!SUBNET) return typed;
-    return SUBNET + '.' + typed;
+    if (!typed || typed === SUBNET) return '';
+    return SUBNET && typed.indexOf('.') === -1 ? SUBNET + '.' + typed : typed;
   }
 
-  // `prefixed` is true when the last octet came from the field and the rest from
-  // SUBNET. Only then is the /24 assumption ours to make: .0 and .255 are that
-  // subnet's network and broadcast addresses and never an appliance. A whole
-  // address typed by hand gets the structural check alone — the user knows their
-  // own network's shape better than this view does.
-  function validHost(host, prefixed) {
+  // The same rule as parse_host in lib/discovery.py, so that a typo is named before
+  // anything connects. .0 and .255 are refused on the Homey's own subnet only: how
+  // large any other one is, this page does not know.
+  function validHost(host) {
     var parts = host.split('.');
     if (parts.length !== 4) return false;
     for (var i = 0; i < 4; i++) {
-      if (!/^\d{1,3}$/.test(parts[i])) return false;
-      var n = parseInt(parts[i], 10);
-      if (n < 0 || n > 255) return false;
+      if (!/^(0|[1-9]\d{0,2})$/.test(parts[i]) || Number(parts[i]) > 255) return false;
     }
-    if (!prefixed) return true;
-    var last = parseInt(parts[3], 10);
-    return last > 0 && last < 255;
-  }
-
-  function hostWasPrefixed() {
-    var typed = normalizeTyped(document.getElementById('host').value);
-    return !!SUBNET && !!typed && typed.indexOf('.') === -1;
+    var first = Number(parts[0]);
+    if (first === 0 || first === 127 || first >= 224) return false;
+    if (!SUBNET || host.indexOf(SUBNET + '.') !== 0) return true;
+    return parts[3] !== '0' && parts[3] !== '255';
   }
 
   function resolveName(device) {
@@ -771,7 +737,7 @@
     if (working) return;
     var host = resolvedHost();
     if (!host) return message('err', t('needHost'));
-    if (!validHost(host, hostWasPrefixed())) return message('err', t('badHost', host));
+    if (!validHost(host)) return message('err', t('badHost', host));
 
     begin();
     message('', t('probing'), true);
@@ -938,7 +904,7 @@
     show('key-step', true);
     var host = resolvedHost();
     if (identity) document.getElementById('key-identity').value = suggested = identity;
-    else if (validHost(host, hostWasPrefixed())) suggestIdentity(host);
+    else if (validHost(host)) suggestIdentity(host);
     document.getElementById('key-step').scrollIntoView({ block: 'nearest' });
   }
 
@@ -947,7 +913,7 @@
     var say = function (kind, text, loading) { message(kind, text, loading, 'key-msg'); };
     var host = resolvedHost();
     if (!host) return say('err', t('needHost'));
-    if (!validHost(host, hostWasPrefixed())) return say('err', t('badHost', host));
+    if (!validHost(host)) return say('err', t('badHost', host));
     var attempt;
     try { attempt = connectWithKey(host); } catch (err) { return say('err', describe(err)); }
     begin();
@@ -1064,9 +1030,12 @@
       e.preventDefault();
       show('search-step', false);
       show('host-step', true);
-      // The prefix is already filled in, so the caret belongs in the one field the
-      // user still has to type into.
-      try { document.getElementById('host').focus(); } catch (err) { /* ignore */ }
+      // The caret goes after the part that is already filled in.
+      try {
+        var field = document.getElementById('host');
+        field.focus();
+        field.setSelectionRange(field.value.length, field.value.length);
+      } catch (err) { /* ignore */ }
     });
     document.getElementById('host').addEventListener('keydown', function (e) {
       // Looked up now: openOwnerKeyOnly replaces it.

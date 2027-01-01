@@ -21,6 +21,7 @@ its directory is, and `probe` then asks it for the port.
 
 import asyncio
 import contextlib
+import ipaddress
 import socket
 
 from .const import PLAINTEXT_PORTS, PROBE_PORT_RANGE
@@ -46,6 +47,44 @@ def local_subnet(default: str = "192.168.1") -> tuple[str, str]:
     if len(parts) != 4:
         return default, own
     return ".".join(parts[:3]), own
+
+
+def parse_host(value) -> str:
+    """The IPv4 address somebody typed for an appliance, or ValueError.
+
+    Any subnet will do: whether it can be reached is for the network to say. Only what
+    can never be one appliance is refused.
+    """
+    address = ipaddress.IPv4Address(str(value or "").strip())
+    if (address.is_loopback or address.is_multicast or address.is_reserved
+            or int(address) >> 24 == 0):
+        raise ValueError(f"{address} is not an appliance's address")
+    return str(address)
+
+
+def other_subnet(host: str) -> str | None:
+    """The /24 base of `host` if it is not the Homey's own, else None.
+
+    None as well when either cannot be told, which leaves everything as it is for an
+    appliance beside the Homey.
+    """
+    try:
+        base = str(ipaddress.IPv4Address(host)).rpartition(".")[0]
+        own_base, own = local_subnet()
+    except (ValueError, OSError):
+        return None
+    return base if own and base != own_base else None
+
+
+async def sweep_for(host: str) -> list[tuple[str, int]]:
+    """Where an appliance last seen at `host` may be now.
+
+    Its own subnet first. An address handed out again comes from the same range, and
+    that is not the Homey's when the two are on different subnets.
+    """
+    base = other_subnet(host)
+    there = await sweep(subnet=base) if base else []
+    return there + [found for found in await sweep() if found not in there]
 
 
 async def _probe(host: str, port: int, sem: asyncio.Semaphore, timeout: float):

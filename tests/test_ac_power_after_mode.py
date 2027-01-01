@@ -80,6 +80,7 @@ def build(monkeypatch):
         device.shown = {"onoff": unit.powered == "On"}
         device.get_capabilities = lambda: ["onoff", "localthings_ac_mode"]
         device.get_capability_value = lambda capability: device.shown.get(capability)
+        device.has_capability = lambda capability: capability in device.shown
 
         async def show(capability, value):
             device.shown[capability] = value

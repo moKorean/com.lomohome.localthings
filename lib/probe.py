@@ -3,6 +3,7 @@
 import contextlib
 import ipaddress
 import socket
+import time
 import zlib
 from uuid import UUID
 
@@ -10,6 +11,7 @@ import cbor2
 from smartthings_local.errors import (
     AuthenticationError,
     EndpointError,
+    FragmentLimitTimeoutError,
     HandshakeRefusedError,
     PeerInitiatedHandshakeError,
     SessionError,
@@ -18,6 +20,9 @@ from smartthings_local.protocol.dtls_session import DtlsCoapSession
 
 from .const import (
     DTLS_LOCAL_PORT_BASES,
+    DTLS_ROUTED_PORT_BASES,
+    FRAGMENTED_GET_TIMEOUT_S,
+    FRAGMENTED_SETTLE_S,
     LIVENESS_PROBE_TIMEOUT_S,
     MULTICAST_SECURE_PORT,
     PLAINTEXT_PORTS,
@@ -27,6 +32,7 @@ from .const import (
     PROBE_GET_TIMEOUT_S,
     PROBE_PORT_RANGE,
 )
+from .discovery import other_subnet
 from .owner_key import OwnerKey, session_credentials
 from .per_href import (
     BATCH_QUERY,
@@ -122,6 +128,7 @@ _ERR_HANDSHAKE = "error.probe_handshake_refused"
 _ERR_HANDSHAKE_TIMEOUT = "error.probe_handshake_timeout"
 _ERR_CERTIFICATE = "error.probe_certificate_refused"
 _ERR_LEGACY_BRIDGE = "error.probe_legacy_bridge"
+_ERR_TOO_LARGE = "error.probe_state_too_large"
 _ERR_OWNER_KEY = "error.probe_owner_key_required"
 OWNER_KEY_REQUIRED = _ERR_OWNER_KEY
 _ERR_KEY_REFUSED = "error.owner_key_refused"
@@ -133,6 +140,9 @@ _SILENCE = (TimeoutError, EndpointError, ConnectionRefusedError)
 
 # Failures worth spelling out for an address the user did not ask about.
 NAMED_IN_DISCOVERY = frozenset({_ERR_OWNER_KEY})
+# Failures in which nothing came back from the appliance itself, which is also what a
+# router that does not pass the traffic on looks like.
+SILENT = frozenset({_ERR_NO_RESPONSE, _ERR_HANDSHAKE_TIMEOUT, _ERR_KEY_SILENT})
 
 # Samsung's 2018-2022 appliances serve no OCF at all — a small token-authenticated
 # REST bridge on this TCP port instead, and nothing on the DTLS range. See
@@ -266,7 +276,8 @@ def local_source_port(host: str, attempt: int = 0) -> int:
     library's socket is unconnected (recvfrom), so two devices sharing a source
     port would mis-demux each other's datagrams. For the usual dotted-IPv4 host
     the last octet is the offset (unique on a /24); anything else folds a stable
-    CRC32 into the same 256-wide window.
+    CRC32 into the same 256-wide window. An appliance on another subnet takes its port
+    from windows of its own, see DTLS_ROUTED_PORT_BASES.
 
     `attempt` selects which base that offset is added to. Attempt 0 is the
     stable choice and the only one used in normal operation; later attempts
@@ -275,6 +286,9 @@ def local_source_port(host: str, attempt: int = 0) -> int:
     """
     try:
         offset = int(ipaddress.IPv4Address(host)) & 0xFF
+        if other_subnet(host) is not None:
+            return (DTLS_ROUTED_PORT_BASES[attempt % len(DTLS_ROUTED_PORT_BASES)]
+                    + (int(ipaddress.IPv4Address(host)) & 0xFFF))
     except (ipaddress.AddressValueError, ValueError):
         offset = zlib.crc32(host.encode()) & 0xFF
     base = DTLS_LOCAL_PORT_BASES[attempt % len(DTLS_LOCAL_PORT_BASES)]
@@ -491,7 +505,8 @@ def _no_port_failure(host: str, fallback_key: str, detail: str) -> ProbeFailure:
 
 
 def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
-          owner_key: OwnerKey | None = None, report=lambda **_: None) -> dict:
+          owner_key: OwnerKey | None = None, report=lambda **_: None,
+          fragmented: bool | None = False) -> dict:
     """Find the live port and read /device/0. Blocking; run in an executor.
 
     Returns {port, serial, resources, device_types}. Raises ConnectionError when no
@@ -504,17 +519,24 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
     With an `owner_key` the result also carries `read_mode` and `ephemeral_source_port`,
     which the device needs to read this appliance again.
 
+    `fragmented` keeps the handshake's messages short. Some appliances leave the Wi-Fi for
+    several seconds over an ordinary one, and that looks like a timeout (reference #504).
+    None tries it once after a timeout; the result says so when it was what worked. It
+    costs half a minute on a host that is merely silent, so a search does not.
+
     `report(stage=…)` is called from this thread as the attempt moves on: `ports`,
-    `connect` (with `port`), `read`, and `cause` while a failure is being explained.
+    `connect` (with `port`), `read`, `fragmented` while waiting to try that, and `cause`
+    while a failure is being explained.
     """
 
-    def attempt_once(port: int, source_attempt: int | None) -> dict:
+    def attempt_once(port: int, source_attempt: int | None,
+                     fragmented=bool(fragmented)) -> dict:
         session = None
         try:
             session = DtlsCoapSession(
                 host,
                 port,
-                **session_credentials(leaf_cert_pem, leaf_key_pem, owner_key),
+                **session_credentials(leaf_cert_pem, leaf_key_pem, owner_key, fragmented),
                 local_port=(None if source_attempt is None
                             else local_source_port(host, source_attempt)),
             )
@@ -524,6 +546,10 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
             # the certificate rather than the connection — see the note above.
             answered.add(port)
             report(stage="read", port=port)
+            if fragmented:
+                # Small enough to arrive whatever the limit. An appliance silent to this
+                # too is refusing the certificate, and not its own state's length.
+                session.get(["oic", "d"], timeout=PROBE_GET_TIMEOUT_S)
             if owner_key is not None:
                 resources, read_mode = _read_with_owner_key(session)
                 types = _read_device_types(session)
@@ -540,7 +566,14 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
                     "read_mode": read_mode,
                     "ephemeral_source_port": source_attempt is None,
                 }
-            code, payload = session.get(["device", "0"], timeout=PROBE_GET_TIMEOUT_S)
+            try:
+                code, payload = session.get(
+                    ["device", "0"],
+                    timeout=FRAGMENTED_GET_TIMEOUT_S if fragmented else PROBE_GET_TIMEOUT_S)
+            except FragmentLimitTimeoutError as exc:
+                raise ProbeFailure(
+                    _ERR_TOO_LARGE, host=host,
+                    detail=f"port {port}: /device/0 does not fit short messages") from exc
             if code != 0x45 or not payload:
                 raise ConnectionError(
                     f"port {port}: GET /device/0 returned {code >> 5}.{code & 0x1F:02d}"
@@ -551,6 +584,7 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
                 "serial": read_serial(resources, host, port),
                 "resources": resources,
                 "device_types": _read_device_types(session),
+                **({"fragmented": True} if fragmented else {}),
             }
         finally:
             if session is not None:
@@ -581,6 +615,7 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
     refused = False
     spoke = False       # some port took part in a handshake, if only to refuse it
     live = False        # some port was seen to speak DTLS
+    silent_port = None  # the first one whose handshake nothing answered
     for port in candidates():
         tried += 1
         # Confirm the port before paying for a handshake, and only when it is
@@ -608,7 +643,11 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
             try:
                 return attempt_once(port, source_attempt)
             except Exception as exc:
+                if getattr(exc, "error_key", None) == _ERR_TOO_LARGE:
+                    raise
                 last_error = exc
+                if silent_port is None and isinstance(exc, TimeoutError):
+                    silent_port = port
                 spoke = spoke or not isinstance(exc, _SILENCE)
                 key_refused = key_refused or refuses_owner_key(exc)
                 if not peer_holds_stale_session(exc):
@@ -665,6 +704,40 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
                else _ERR_KEY_REFUSED if refused
                else _ERR_KEY_SILENT if isinstance(last_error, TimeoutError)
                else _ERR_HANDSHAKE)
+    if (fragmented is None and owner_key is None and silent_port is not None
+            and key == _ERR_HANDSHAKE_TIMEOUT):
+        # The ordinary way once more first: a single handshake may simply have been lost,
+        # and an appliance connected with short messages goes without push from then on.
+        # If that is refused, another source port may be the cure; silence on any of them
+        # means it has dropped out.
+        # The short way gets two tries, because the appliance may still hold the handshake
+        # it dropped out of, and the first only clears that away.
+        source_attempt, settled = 0, False
+        plan = [False, True, True]
+        while plan:
+            short = plan.pop(0)
+            if short and not settled:
+                report(stage="fragmented")
+                time.sleep(FRAGMENTED_SETTLE_S)
+                settled = True
+            else:
+                report(stage="connect", port=silent_port)
+            try:
+                return attempt_once(silent_port, source_attempt, fragmented=short)
+            except Exception as exc:
+                if getattr(exc, "error_key", None) == _ERR_TOO_LARGE:
+                    raise
+                last_error = exc
+                if answered:
+                    key = _ERR_CERTIFICATE
+                    break
+                if peer_holds_stale_session(exc):
+                    source_attempt += 1
+                    key = _ERR_HANDSHAKE
+                    if not short:
+                        plan = [False] if source_attempt < len(DTLS_LOCAL_PORT_BASES) else []
+                elif not short:
+                    plan = [True, True]
     raise ProbeFailure(
         key, host=host,
         detail=f"No port on {host} completed a session "

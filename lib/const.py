@@ -42,6 +42,8 @@ STORE_EPHEMERAL_PORT = "ephemeral_source_port"
 # A TV's own: the addresses a magic packet wakes it at, and the apps it was seen running.
 STORE_WAKE_MACS = "wake_macs"
 STORE_KNOWN_APPS = "known_apps"
+# The appliance connects only when DTLS messages are kept short. See lib/probe.py.
+STORE_FRAGMENTED = "fragmented"
 
 # The DTLS/CoAP local API binds somewhere in this ephemeral range; which port
 # depends on firmware. Newer builds answer on 49154/49155, but older ones have
@@ -86,6 +88,13 @@ LIVENESS_PROBE_TIMEOUT_S = 1.5
 # Deadline for the blockwise /device/0 GET. The slowest device observed returns
 # a full dump in ~8s, so 10s leaves headroom without stalling pairing.
 PROBE_GET_TIMEOUT_S = 10.0
+# The same with short messages, where the state arrives in several times the blocks.
+FRAGMENTED_GET_TIMEOUT_S = 3 * PROBE_GET_TIMEOUT_S
+
+# The longest DTLS message such an appliance is asked to send, and how long it is given
+# to come back to the Wi-Fi after an ordinary handshake drove it off (reference #504).
+FRAGMENT_LENGTH = 1024
+FRAGMENTED_SETTLE_S = 15.0
 
 # Bases for the local (client-side) DTLS source port, distinct from the
 # destination probe ports above. Binding the same source port on every
@@ -107,6 +116,10 @@ PROBE_GET_TIMEOUT_S = 10.0
 # first-choice port.
 DTLS_LOCAL_PORT_BASES = (49700, 50000, 50300)
 DTLS_LOCAL_PORT_BASE = DTLS_LOCAL_PORT_BASES[0]
+# For an appliance on another subnet than the Homey's, whose last octet may be that of
+# an appliance on this one. Each base reserves sixteen windows, told apart by the third
+# octet.
+DTLS_ROUTED_PORT_BASES = (51200, 55296, 59392)
 
 # How often to re-read the full /device/0 summary.
 POLL_INTERVAL_S = 30.0

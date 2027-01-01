@@ -190,3 +190,22 @@ def test_every_view_function_is_called(filename):
         # A call is any occurrence that is not the declaration itself.
         uses = len(re.findall(rf"\b{re.escape(name)}\b", script))
         assert uses > 1, f"{filename}: function {name}() is declared but never used"
+
+
+@pytest.mark.parametrize("filename", VIEWS)
+def test_every_function_a_view_calls_exists(filename):
+    """A call to one that was removed fails only when somebody gets that far. Merging two
+    branches left one behind, in the address field for soundbars and TVs."""
+    import re
+
+    script = re.sub(r"^\s*//.*$", "", _view_script(filename), flags=re.MULTILINE)
+    script = re.sub(r"'(?:\\.|[^'\\\n])*'", "''", script)
+    known = set(re.findall(r"\bfunction\s+(\w+)", script))
+    known |= set(re.findall(r"\bvar\s+(\w+)", script))
+    for parameters in re.findall(r"\bfunction\s*\w*\s*\(([^)]*)\)", script):
+        known |= {name.strip() for name in parameters.split(",")}
+    known |= {"function", "if", "for", "while", "switch", "catch", "return", "typeof",
+              "String", "Number", "Error", "Promise", "Math", "Date", "parseInt",
+              "isNaN", "setTimeout", "clearTimeout", "setInterval", "clearInterval"}
+    called = set(re.findall(r"(?<![.\w$])(\w+)\s*\(", script))
+    assert called - known == set(), filename

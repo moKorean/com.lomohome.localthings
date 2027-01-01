@@ -14,7 +14,12 @@ import cbor2
 from smartthings_local.protocol.dtls_session import DtlsCoapSession
 
 from . import per_href
-from .const import DTLS_LOCAL_PORT_BASES, PER_HREF_FULL_EVERY, PROBE_GET_TIMEOUT_S
+from .const import (
+    DTLS_LOCAL_PORT_BASES,
+    FRAGMENTED_GET_TIMEOUT_S,
+    PER_HREF_FULL_EVERY,
+    PROBE_GET_TIMEOUT_S,
+)
 from .owner_key import OwnerKey, session_credentials
 from .per_href import BATCH_QUERY, READ_BATCH_QUERY, READ_PER_HREF
 from .probe import local_source_port, peer_holds_stale_session
@@ -35,7 +40,7 @@ class Session:
     def __init__(self, host: str, port: int, cert_pem: str, key_pem: str, log=print,
                  on_notification=None, owner_key: OwnerKey | None = None,
                  read_mode: str | None = None, ephemeral_port: bool = False,
-                 also: tuple = ()):
+                 fragmented: bool = False, also: tuple = ()):
         self._host = host
         self._port = port
         self._cert_pem = cert_pem
@@ -43,6 +48,7 @@ class Session:
         self._owner_key = owner_key
         self._read_mode = read_mode
         self._ephemeral_port = ephemeral_port
+        self._fragmented = fragmented
         # Read besides what the appliance lists. The first says which one it is.
         self._also = tuple(also)
         # How long a handshake may take. None leaves it to the library.
@@ -108,7 +114,8 @@ class Session:
             session = DtlsCoapSession(
                 self._host,
                 self._port,
-                **session_credentials(self._cert_pem, self._key_pem, self._owner_key),
+                **session_credentials(
+                    self._cert_pem, self._key_pem, self._owner_key, self._fragmented),
                 local_port=local_port,
                 on_notification=self._dispatch,
             )
@@ -133,7 +140,7 @@ class Session:
         refusal = None
         for attempt, local_port in enumerate(ports):
             try:
-                self._session = await self._run(build, local_port)
+                self._session = await self._open(build, local_port)
                 break
             except Exception as exc:
                 refused = peer_holds_stale_session(exc)
@@ -160,6 +167,28 @@ class Session:
         self._subscribed.clear()
         if self._to_resubscribe:
             self._resubscribing = asyncio.create_task(self._resubscribe(self._session))
+
+    async def _open(self, build, local_port):
+        """`build` in a worker thread, closing what it returns if nobody waits any more.
+
+        Cancelling does not stop the thread. Its session would otherwise stay open with
+        no owner when a device is removed while it connects. Closed in the background:
+        the caller has been told to stop, and a handshake can take a while to end.
+        """
+        opening = asyncio.ensure_future(self._run(build, local_port))
+        try:
+            # Not shield(), which reports a handshake that fails later as a loop error.
+            await asyncio.wait({opening})
+        except asyncio.CancelledError:
+            opening.add_done_callback(self._close_unclaimed)
+            raise
+        return opening.result()
+
+    def _close_unclaimed(self, opening) -> None:
+        if opening.cancelled() or opening.exception() is not None:
+            return
+        self._log("closing a session that opened after it was no longer wanted")
+        asyncio.get_running_loop().run_in_executor(None, opening.result().close)
 
     async def _resubscribe(self, session) -> None:
         """Register everything again on `session`, letting other requests in between."""
@@ -350,8 +379,10 @@ class Session:
                 return await self._get_unlocked(path_segs, query)
 
     async def _get_unlocked(self, path_segs: list[str], query=(),
-                            timeout=PROBE_GET_TIMEOUT_S) -> bytes:
+                            timeout=None) -> bytes:
         session = self._session
+        if timeout is None:
+            timeout = FRAGMENTED_GET_TIMEOUT_S if self._fragmented else PROBE_GET_TIMEOUT_S
 
         def do_get():
             if query:

@@ -14,6 +14,7 @@ invisible.
 import asyncio
 import contextlib
 import copy
+import functools
 import time
 
 from homey import device
@@ -33,6 +34,7 @@ from lib.const import (
     SETTING_LEAF_CERT,
     SETTING_LEAF_KEY,
     STORE_EPHEMERAL_PORT,
+    STORE_FRAGMENTED,
     STORE_HOST,
     STORE_PORT,
     STORE_READ_MODE,
@@ -46,7 +48,7 @@ from lib.registry import courses, fridge_doors
 from lib.registry.base import ValueNotAdvertised
 from lib.registry.shared import is_door
 from lib.resources import read_serial
-from lib.session import Session
+from lib.session import Session, WriteRefused
 
 ITEMS_FIELD = "x.com.samsung.da.items"
 OPTIONS_FIELD = "x.com.samsung.da.options"
@@ -181,8 +183,11 @@ class ApplianceDevice(device.Device):
     # The driver this device belongs to, and so the types it may turn out to be.
     DRIVER_ID = "appliance"
     _NOT_KEPT = "error.not_kept"
+    # Set on one that connects only when messages are kept short. See `probe.probe`.
+    _fragmented = False
 
-    async def on_init(self) -> None:
+    def _read_store(self) -> None:
+        """Where this appliance is and how it has to be reached."""
         store = self.get_store()
         self._host = store.get(STORE_HOST)
         self._port = int(store.get(STORE_PORT))
@@ -190,6 +195,10 @@ class ApplianceDevice(device.Device):
         self._owner_key = OwnerKey.from_store(store)
         self._read_mode = store.get(STORE_READ_MODE) or None
         self._ephemeral_port = bool(store.get(STORE_EPHEMERAL_PORT))
+        self._fragmented = bool(store.get(STORE_FRAGMENTED))
+
+    async def on_init(self) -> None:
+        self._read_store()
         self._failures = 0
         self._registry = None
         self._resources: dict = {}
@@ -277,6 +286,8 @@ class ApplianceDevice(device.Device):
             "read_mode": self._read_mode,
             "ephemeral_port": self._ephemeral_port,
         }
+        if self._fragmented:
+            extra["fragmented"] = True
         return Session(self._host, self._port, cert_pem, key_pem, log=self.log,
                        on_notification=self._on_notification, **extra)
 
@@ -357,6 +368,8 @@ The judgment is deliberately not made here. The initial notifications keep
         The subscribes themselves take about six seconds: since 0.1.32 at the latest the
         library sends no more than five a second. It did not in 0.1.1.
         """
+        if self._fragmented:
+            return      # a longer notification would never arrive, and end the session
         now = time.monotonic()
         if self._observe_pending:
             return
@@ -809,11 +822,12 @@ answers none is a different case, and the living-room air conditioner here
         self._observe_silent_rounds = 0
         await self._sync_settings()
 
-    async def probe_here(self, *args) -> dict:
+    async def probe_here(self, *args, **keywords) -> dict:
         """`probe.probe` at this device's own address, which needs its source port."""
         connected = self._session.connected
         try:
-            return await self._session.while_closed(probe.probe, *args)
+            return await self._session.while_closed(
+                functools.partial(self.probe_call, *args, **keywords))
         except Exception:
             # Nothing is pushed until it is open again, and the next poll can be five
             # minutes off.
@@ -822,16 +836,30 @@ answers none is a different case, and the living-room air conditioner here
                     await self._session.connect()
             raise
 
+    def probe_call(self, *args, **keywords) -> dict:
+        """`probe.probe`, connecting the way this appliance is known to need. Blocking.
+
+        Unless the caller says to find out again, with `fragmented=None`.
+        """
+        if self._fragmented:
+            keywords.setdefault("fragmented", True)
+        return probe.probe(*args, **keywords)
+
     async def adopt_access(self, result: dict) -> None:
         """Take over how a probe had to connect and read, ahead of `move_to`.
 
-        Nothing to take over on an appliance that uses the certificate.
+        With the certificate that is only whether messages had to be kept short.
         """
         if self._owner_key is None:
-            return
-        access = self._access(result)
-        self._read_mode = access[STORE_READ_MODE]
-        self._ephemeral_port = access[STORE_EPHEMERAL_PORT]
+            fragmented = bool(result.get("fragmented"))
+            if fragmented == self._fragmented:
+                return
+            self._fragmented = fragmented
+            access = {STORE_FRAGMENTED: fragmented}
+        else:
+            access = self._access(result)
+            self._read_mode = access[STORE_READ_MODE]
+            self._ephemeral_port = access[STORE_EPHEMERAL_PORT]
         try:
             await self._store(access)
         except Exception as exc:
@@ -877,7 +905,9 @@ answers none is a different case, and the living-room air conditioner here
                 "error.wrong_device", self._language,
                 host=host, expected=self._serial, found=found))
         try:
-            await self._store({**owner_key.to_store(), **self._access(result)})
+            await self._store({
+                **owner_key.to_store(), **self._access(result),
+                **({STORE_FRAGMENTED: False} if self._fragmented else {})})
         except Exception as exc:
             # The type alone: Homey's message could quote what it was given.
             self.log(f"storing the owner key failed: {type(exc).__name__}")
@@ -886,6 +916,7 @@ answers none is a different case, and the living-room air conditioner here
         self._owner_key = owner_key
         self._read_mode = result.get("read_mode")
         self._ephemeral_port = bool(result.get("ephemeral_source_port"))
+        self._fragmented = False
         await self.move_to(host, result["port"])
         return result
 
@@ -967,7 +998,7 @@ answers none is a different case, and the living-room air conditioner here
         # The probe binds the source port this session is pinned to.
         await self._session.close()
         result = await loop.run_in_executor(
-            None, probe.probe, self._host, *credentials)
+            None, self.probe_call, self._host, *credentials)
         if self._identity_is_verifiable() and str(result["serial"]) != self._serial:
             self.log(f"{self._host} is a different appliance now; not following it")
             self._not_ours = (self._host, moved)
@@ -994,7 +1025,7 @@ answers none is a different case, and the living-room air conditioner here
 
         self.log(f"looking for {self._serial} after losing {self._host}")
         try:
-            candidates = await discovery.sweep()
+            candidates = await discovery.sweep_for(self._host)
         except Exception as exc:
             self.log(f"relocation sweep failed: {exc}")
             return False
@@ -1005,7 +1036,7 @@ answers none is a different case, and the living-room air conditioner here
                 continue
             try:
                 result = await loop.run_in_executor(
-                    None, probe.probe, host, *credentials
+                    None, self.probe_call, host, *credentials
                 )
             except Exception:
                 continue
@@ -1447,6 +1478,31 @@ answers none is a different case, and the living-room air conditioner here
             capability=self._label(spec.capability),
             value=self._label_value(spec.capability, value)))
 
+    def _shown(self, capability: str):
+        """What Homey shows, or None without the capability, for which it raises."""
+        return (self.get_capability_value(capability)
+                if self.has_capability(capability) else None)
+
+    def _refusal(self, capability: str, value) -> str:
+        """That the appliance refused, with the one circumstance most likely to be why.
+
+        It gives no reason itself, and its list of supported values does not change with
+        the mode, so this names what the user can look at and claims no more.
+        """
+        text = i18n.translate(
+            "error.write_rejected", self._language,
+            capability=self._label(capability), value=self._label_value(capability, value))
+        mode = self._shown("localthings_ac_mode")
+        if self._shown("localthings_smart_control") is False:
+            hint = i18n.translate("error.smart_control_off", self._language)
+        elif mode and capability not in ("localthings_ac_mode", "onoff"):
+            hint = i18n.translate(
+                "error.refused_in_mode", self._language,
+                mode=self._label_value("localthings_ac_mode", mode))
+        else:
+            return text
+        return f"{text} {hint}"
+
     def _held(self, spec, value, rep, body):
         """The value to show if `rep` already holds what is asked for, else None."""
         try:
@@ -1559,15 +1615,17 @@ answers none is a different case, and the living-room air conditioner here
         # the device is still reporting the old value.
         self._settling["/" + "/".join(path_segs)] = time.monotonic() + WRITE_SETTLE_S
         self.log(f"write {capability}={value!r} -> /{'/'.join(path_segs)} {body}")
-        response = await self._session.write(path_segs, body, **hurry)
-        if not Session.write_accepted(response):
+        try:
+            response = await self._session.write(path_segs, body, **hurry)
+            refused = not Session.write_accepted(response)
+        except WriteRefused as exc:
+            response, refused = exc, True
+        if refused:
             self.log(f"write {capability} refused, device said: {response}")
             # An urgent write may have gone out twice, with the first one answered late.
             if (repeat or spec.urgent) and await self._holds_after_all(spec, value, body):
                 return
-            raise RuntimeError(i18n.translate(
-                "error.write_rejected", self._language,
-                capability=self._label(capability), value=value))
+            raise RuntimeError(self._refusal(capability, value))
 
         for href in spec.also_moves:
             if href in self._resources:

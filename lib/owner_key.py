@@ -14,7 +14,7 @@ an invalid one raises a fixed sentence, and the object prints as its class name.
 import re
 from uuid import UUID
 
-from .const import STORE_OWNER_IDENTITY, STORE_OWNER_KEY
+from .const import FRAGMENT_LENGTH, STORE_OWNER_IDENTITY, STORE_OWNER_KEY
 
 _KEY = re.compile(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{64}")
 
@@ -77,8 +77,19 @@ class OwnerKey:
         return PskAuth(identity=self._identity, key=self._key)
 
 
-def session_credentials(cert_pem: str, key_pem: str, owner_key: OwnerKey | None) -> dict:
+def fragmenting_provider(cert_pem: str, key_pem: str):
+    """The certificate, over the engine that offers `max_fragment_length`."""
+    from smartthings_local.protocol.auth import FragmentingCertificateAuth
+
+    return FragmentingCertificateAuth.from_memory(
+        cert_pem, key_pem, max_fragment_length=FRAGMENT_LENGTH)
+
+
+def session_credentials(cert_pem: str, key_pem: str, owner_key: OwnerKey | None,
+                        fragmented: bool = False) -> dict:
     """The credential arguments for a `DtlsCoapSession`: one kind or the other."""
     if owner_key is not None:
         return {"auth": owner_key.provider()}
+    if fragmented:
+        return {"auth": fragmenting_provider(cert_pem, key_pem)}
     return {"cert_pem": cert_pem, "key_pem": key_pem}

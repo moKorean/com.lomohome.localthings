@@ -54,13 +54,15 @@ class Probe:
 
     def __init__(self):
         self.gates, self.outcome, self.calls, self.active, self.most = {}, {}, [], 0, 0
+        self.patient = {}
 
     def hold(self, host):
         self.gates[host] = threading.Event()
         return self.gates[host]
 
-    def __call__(self, host, *credentials, report=lambda **_: None):
+    def __call__(self, host, *credentials, report=lambda **_: None, fragmented=False):
         self.calls.append(host)
+        self.patient[host] = fragmented is None
         self.active += 1
         self.most = max(self.most, self.active)
         report(stage="connect", port=49154)
@@ -235,6 +237,16 @@ def test_two_attempts_at_one_address_take_turns(driver, appliances):
     assert appliances.most == 1 and appliances.calls == [HOST, HOST]
 
 
+def test_an_address_somebody_typed_is_given_the_slower_way_too(driver, appliances):
+    async def run():
+        view = await _pairing(driver)
+        await view.until(await view.emit("probe", host=HOST))
+        await driver._identify("192.0.2.77", "cert", "key", "en")
+
+    asyncio.run(run())
+    assert appliances.patient == {HOST: True, "192.0.2.77": False}, "a search is not"
+
+
 # --- repair -----------------------------------------------------------------
 
 
@@ -253,9 +265,13 @@ class Device:
         await self.gate.wait()
         return {"port": 49154, "serial": SERIAL}
 
-    async def probe_here(self, host, cert, key, owner_key, report):
+    def probe_call(self, *args, **keywords):
+        return probe.probe(*args, **keywords)
+
+    async def probe_here(self, host, cert, key, owner_key, report, **keywords):
         self.stepped_aside = True
-        return await asyncio.to_thread(probe.probe, host, cert, key, report=report)
+        return await asyncio.to_thread(
+            probe.probe, host, cert, key, report=report, **keywords)
 
     def known_cause(self, _exc):
         return "refused"
@@ -274,7 +290,7 @@ def test_repair_does_not_wait_either(driver, appliances, monkeypatch, name):
     appliances.outcome[quiet] = _failure("probe_handshake_timeout")
     gate = appliances.hold(HOST)
 
-    async def sweep():
+    async def sweep(**_):
         return [(quiet, 49154), (HOST, 49154)]
 
     monkeypatch.setattr("lib.discovery.sweep", sweep)
@@ -357,10 +373,35 @@ def test_a_key_entered_in_repair_takes_its_turn_too(driver, appliances):
     assert device.moved is None
 
 
+@pytest.mark.parametrize("name, host, patient", [
+    ("repair_host", HOST, True), ("repair_host", "192.0.2.5", True),
+    ("repair_find", HOST, False)])
+def test_only_a_typed_address_finds_out_again_how_to_connect(
+        driver, appliances, monkeypatch, name, host, patient):
+    async def sweep(**_):
+        return [(host, 49154)]
+
+    monkeypatch.setattr("lib.discovery.sweep", sweep)
+
+    async def run():
+        device, view = Device(), View()
+        await driver.on_repair(view, device)
+        return await view.until(await view.emit(name, host=host))
+
+    assert asyncio.run(run())["result"]["ok"] is True
+    assert appliances.patient == {host: patient}
+
+
+@pytest.mark.parametrize("own, shown", [("10.0.0.2", "10.0.0"), ("", "")])
+def test_a_guessed_subnet_is_not_shown_as_the_homeys(driver, monkeypatch, own, shown):
+    monkeypatch.setattr("lib.discovery.local_subnet", lambda: ("10.0.0", own))
+    assert asyncio.run(driver._on_get_state())["subnet"] == shown
+
+
 def test_repair_says_why_when_the_appliance_did(driver, appliances, monkeypatch):
     appliances.outcome[HOST] = _failure("probe_owner_key_required")
 
-    async def sweep():
+    async def sweep(**_):
         return [(HOST, 49154)]
 
     monkeypatch.setattr("lib.discovery.sweep", sweep)
@@ -394,8 +435,8 @@ def test_every_stage_has_words_and_every_job_is_collected_by_number(path):
         "probe.py", "appliance/driver.py", "av/search.py"))
     stages = set(re.findall(r'stage="(\w+)"', source))
     assert {"ports", "connect", "read", "cause", "waiting", "checking",
-            "search"} == stages
-    if "pair" in str(path):
+            "search", "fragmented"} == stages
+    if path.parent.name == "pair":
         stages.discard("checking")      # only a repair searches through this job
     table = text.split("var OWNER_KEY_ONLY")[0]     # which only rewords some of them
     for stage in stages:

@@ -84,7 +84,7 @@ Appliance. Type the address and the key.
 | Controls | Power, volume, mute, input, sound mode, playback, and the sound settings the bar reports (woofer, bass, treble, night mode, voice, SpaceFit, rear speaker position) | Power, volume, mute, input, sound and picture mode, channel up and down, and Flow cards to change to a channel number or open an app |
 | Shows | The track that is playing | The TV's own channel and the app in front |
 | Off | The bar answers and says so. No answer means that it is disconnected | No answer, twice in a row, or the answer "off" |
-| Switching on | The same switch | Wake-on-LAN. The TV needs "Power On with Mobile", and has to have been read once while on |
+| Switching on | The same switch | Wake-on-LAN. The TV needs "Power On with Mobile", and has to have been read once while on. On another subnet than your Homey it works only if the router passes that packet on |
 | State | Read every 30 seconds. Changes are not pushed, because subscribing cuts the SmartThings app off from these devices | the same |
 
 - A turn-on succeeds only once the TV says that it is on, and is an error otherwise. A TV
@@ -182,7 +182,9 @@ private key** either way.
 The app sweeps your local network, finds appliances that answer and identifies each
 one. It takes a minute or two, and results appear as they are found. If you know an
 address you can type it instead — the field prefills your subnet, so only the last
-number needs typing.
+number needs typing. For an appliance on another subnet, change the whole address; your
+router has to let Homey reach that subnet, including over UDP. The search itself covers
+only the subnet your Homey is on.
 
 ### If something goes wrong
 
@@ -226,7 +228,7 @@ Homey creates Flow cards for **its own built-in capabilities only**. The 140 thi
 defines had none, so you could not switch a hood's light from a Flow or raise a
 notification from filter wear.
 
-There are now **242 cards** — 64 actions, 140 conditions, 38 triggers.
+There are now **244 cards** — 64 actions, 140 conditions, 40 triggers.
 
 | Kind | Scope |
 |---|---|
@@ -345,7 +347,8 @@ wants is worse than none.
 Identity is the **serial number** (the device's data id), not the address. When an
 address changes:
 
-- After three consecutive failed polls the app sweeps the subnet, finds the appliance
+- After three consecutive failed polls the app sweeps your Homey's subnet, and the one
+  the appliance was on if that is another, finds the appliance
   **whose serial matches** and updates itself. No re-pairing.
 - The serial is checked on every poll, so **two identical units that swap addresses
   cannot end up driving each other** — the app fails rather than binding to the wrong
@@ -355,6 +358,14 @@ address changes:
 
 Relocation takes a minute or two, during which the device is unavailable. Reserving a
 **static lease** on your router avoids the path entirely.
+
+## Starting a washing machine from a Flow
+
+Use the **Set Cycle** card with *Start*. The machine accepts it only while its own
+**Smart Control** (Remote Control) is on. This app cannot
+turn that on: it is a button on the machine. So load the machine,
+press the button, and let the Flow take over from **Smart control was turned on** — to
+wait for a cheaper hour, for example.
 
 ## Laundry tile indicator
 
@@ -646,7 +657,7 @@ python3 -m venv .venv
 ## Languages
 
 Korean and English are supported, and **any language not declared falls back to
-English** — app name, description, 125 capabilities, 207 Flow cards, settings labels,
+English** — app name, description, 140 capabilities, 244 Flow cards, settings labels,
 three webviews and device names alike. `tests/test_i18n.py` enforces it, because adding
 a Korean string and forgetting the English one is invisible to whoever wrote it.
 

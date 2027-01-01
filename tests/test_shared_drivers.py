@@ -5,9 +5,10 @@ import asyncio
 import types
 
 import pytest
-from av_unit import load, modules, reach  # noqa: F401
+from av_unit import Unit, av, dump, load, modules, pair, reach, started, text  # noqa: F401
 
 import api
+from lib import discovery, probe
 from lib.const import DRIVERS
 
 
@@ -106,3 +107,88 @@ def test_the_diagnostics_do_not_say_what_somebody_watches_or_hears():
     report = {entry["name"]: entry["values"] for entry in api._device_report(house())}
     assert report["Bar"] == {"speaker_track": "<redacted>", "volume_set": 0.3}
     assert report["TV"] == {"localthings_tv_app": "<redacted>", "localthings_tv_channel": ""}
+
+
+# --- what other appliances need, where a soundbar or TV is concerned ---------
+
+HERE = "192.0.2.10"         # where `pair` adds them
+
+
+@pytest.fixture(params=["soundbar_q935gh", "tv_ue50tu7172"])
+def elsewhere(request, av, monkeypatch):
+    """One on another subnet than the Homey's, and the driver it belongs to."""
+    monkeypatch.setattr(discovery, "local_subnet", lambda *_: ("192.168.1", "192.168.1.10"))
+    resources, types_ = dump(request.param)
+    kind = request.param.split("_")[0]
+    if kind == "tv":
+        from lib.registry import tv
+        resources[tv.SWITCH] = {**resources[tv.SWITCH], "value": True}
+    made = Unit(resources, types_)
+    av(made)
+    return kind, made
+
+
+def test_one_on_another_subnet_is_added_and_read_from_a_port_of_its_own(elsewhere):
+    kind, made = elsewhere
+
+    async def steps():
+        device = await started(kind)
+        await device.on_uninit()
+
+    asyncio.run(steps())
+    ports = {kwargs["local_port"] for _port, kwargs in made.built}
+    assert ports == {probe.local_source_port(HERE)} and min(ports) >= 51200
+
+
+def test_one_that_moved_is_looked_for_on_its_own_subnet_too(elsewhere, monkeypatch):
+    kind, _made = elsewhere
+    swept = []
+
+    async def sweep(subnet=None, **_):
+        swept.append(subnet)
+        return [("192.0.2.77", 49154)] if subnet == "192.0.2" else []
+
+    monkeypatch.setattr(discovery, "sweep", sweep)
+
+    async def steps():
+        device = await started(kind)
+        assert await device._relocate() is True
+        assert device.store["host"] == device._host == "192.0.2.77"
+        await device.on_uninit()
+
+    asyncio.run(steps())
+    assert swept == ["192.0.2", None]
+
+
+def test_silence_from_another_subnet_says_to_check_the_router(elsewhere):
+    kind, made = elsewhere
+    made.handshake = lambda *_: TimeoutError("x")
+    error = asyncio.run(pair(kind))["error"]
+    assert error.endswith(text("error.other_subnet"))
+
+
+def test_an_address_that_cannot_be_one_is_refused(elsewhere):
+    kind, made = elsewhere
+    with pytest.raises(ValueError, match=r"192\.0\.2 is not an address"):
+        asyncio.run(pair(kind, host="192.0.2"))
+    assert made.built == []
+
+
+def test_short_messages_are_not_tried_with_an_owner_key(elsewhere, monkeypatch):
+    """They are for the certificate. Here they would only make a dark TV take longer."""
+    kind, made = elsewhere
+    monkeypatch.setattr(probe.time, "sleep", lambda _s: pytest.fail("waited for a retry"))
+
+    async def steps():
+        device = await started(kind)
+        made.handshake = lambda *_: TimeoutError("x")
+        driver = object.__new__(load(f"{kind}/driver"))
+        driver.homey, driver.log = device.homey, lambda *_: None
+        driver._stop_search = device._stop_search
+        made.built.clear()
+        result = await driver._on_repair_host(device, {"host": HERE})
+        assert result["reason"] == "probe_failed"
+        assert all("auth" in kwargs for _port, kwargs in made.built)
+        await device.on_uninit()
+
+    asyncio.run(steps())

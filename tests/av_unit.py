@@ -173,6 +173,9 @@ class HomeyDevice:
     def get_capabilities(self):
         return list(self.capabilities)
 
+    def has_capability(self, capability):
+        return capability in self.capabilities
+
     async def add_capability(self, capability):
         self.capabilities.append(capability)
 

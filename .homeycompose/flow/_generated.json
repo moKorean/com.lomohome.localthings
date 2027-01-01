@@ -222,6 +222,8 @@
   "triggers/localthings_safety_shutoff_false.json",
   "triggers/localthings_safety_shutoff_true.json",
   "triggers/localthings_selfcheck_changed.json",
+  "triggers/localthings_smart_control_false.json",
+  "triggers/localthings_smart_control_true.json",
   "triggers/localthings_soundbar_input_changed.json",
   "triggers/localthings_soundbar_sound_mode_changed.json",
   "triggers/localthings_tv_app_changed.json",
