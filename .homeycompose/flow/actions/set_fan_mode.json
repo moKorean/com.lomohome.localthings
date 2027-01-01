@@ -48,6 +48,13 @@
             "en": "High",
             "ko": "강"
           }
+        },
+        {
+          "id": "turbo",
+          "title": {
+            "en": "Turbo",
+            "ko": "터보"
+          }
         }
       ]
     }

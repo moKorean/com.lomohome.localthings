@@ -10,6 +10,7 @@ the resource itself. Echoing the untouched fields back is what the reference
 explicitly avoids.
 """
 
+from .. import i18n
 from ..resources import read_identity
 from . import shared
 from .base import (
@@ -78,7 +79,9 @@ FAN_ALIASES = {
     "mid": "mid",
     "medium": "mid",
     "high": "high",
-    "turbo": "high",
+    # Its own value and never another name for high. The two were one through 1.8.0, so on
+    # a board with both, choosing high sent Turbo and a real High could not be read.
+    "turbo": "turbo",
 }
 
 
@@ -448,10 +451,30 @@ def _read_fan(rep, _resources):
 
 
 def _write_fan(value, rep):
-    code = _fan_name_to_code(rep).get(value)
+    codes = _fan_name_to_code(rep)
+    code = codes.get(value)
     if code is None:
+        if codes and value in FAN_ALIASES.values():
+            raise ValueNotAdvertised(value, list(codes))
         return None
     return ["wind", "strength", "vs", "0"], {FIELD_MODES: code}
+
+
+def _fan_options(rep, _resources):
+    """Only the speeds this unit names, as its picker.
+
+    The manifest lists every speed there is, and a Flow card cannot be narrowed: a speed
+    chosen there that the unit lacks is refused by `_write_fan`. A unit that names none
+    keeps the manifest's list.
+    """
+    named = _fan_name_to_code(rep)
+    if not named:
+        return {}
+    # In the manifest's order: one board lists Auto last.
+    return {"values": [
+        {"id": speed, "title": {language: i18n.translate(f"fan_mode.{speed}", language)
+                                for language in ("en", "ko")}}
+        for speed in dict.fromkeys(FAN_ALIASES.values()) if speed in named]}
 
 
 def _read_airpurify(rep, _resources):
@@ -715,7 +738,8 @@ REGISTRY = Registry(
              exists=lambda rep, _r: _option_token(rep, "SmartCoolClean") is not None),
         Spec("localthings_odor_progress", HREF_MODE, _read_odor_progress,
              exists=lambda rep, _r: _option_token(rep, "ProgressSmartClean") is not None),
-        Spec("localthings_fan_mode", HREF_WIND_STRENGTH, _read_fan, _write_fan),
+        Spec("localthings_fan_mode", HREF_WIND_STRENGTH, _read_fan, _write_fan,
+             options=_fan_options),
         Spec("measure_humidity", HREF_HUMIDITY, _read_humidity),
         # Present and populated on all three verified units, but unbound until
         # now — the shared specs were only wired into the appliances that were

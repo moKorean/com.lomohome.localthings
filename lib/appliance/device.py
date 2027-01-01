@@ -660,6 +660,8 @@ answers none is a different case, and the living-room air conditioner here
             spec = self._registry.spec_for("alarm_contact", self._resources)
             hrefs |= {spec.href} if spec else set()
         try:
+            # Before the value: Homey need not take one that is not in its list yet.
+            await self._sync_capability_options()
             for each in sorted(hrefs):
                 await self._apply(self._resources, only_href=each)
         except Exception as exc:
@@ -1367,7 +1369,8 @@ answers none is a different case, and the living-room air conditioner here
         cycle = courses.label(capability, value, self._language)
         if cycle:
             return cycle
-        key = f"ac_mode.{value}"
+        table = "fan_mode" if capability == "localthings_fan_mode" else "ac_mode"
+        key = f"{table}.{value}"
         label = i18n.translate(key, self._language)
         return str(value) if label == key else label     # a missing key comes back as is
 

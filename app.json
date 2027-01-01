@@ -3707,6 +3707,13 @@
                   "en": "High",
                   "ko": "강"
                 }
+              },
+              {
+                "id": "turbo",
+                "title": {
+                  "en": "Turbo",
+                  "ko": "터보"
+                }
               }
             ]
           }
@@ -8035,6 +8042,13 @@
                   "en": "High",
                   "ko": "강"
                 }
+              },
+              {
+                "id": "turbo",
+                "title": {
+                  "en": "Turbo",
+                  "ko": "터보"
+                }
               }
             ]
           },
@@ -9856,6 +9870,13 @@
                 "title": {
                   "en": "High",
                   "ko": "강"
+                }
+              },
+              {
+                "id": "turbo",
+                "title": {
+                  "en": "Turbo",
+                  "ko": "터보"
                 }
               }
             ]
@@ -15405,6 +15426,13 @@
           "title": {
             "en": "High",
             "ko": "강"
+          }
+        },
+        {
+          "id": "turbo",
+          "title": {
+            "en": "Turbo",
+            "ko": "터보"
           }
         }
       ]

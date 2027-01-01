@@ -76,6 +76,13 @@
     "Heat": "Heat",
     "Wind": "Wind"
   },
+  "fan_mode": {
+    "auto": "Auto",
+    "low": "Low",
+    "mid": "Medium",
+    "high": "High",
+    "turbo": "Turbo"
+  },
   "driver": {
     "appliance": "Samsung Appliance",
     "soundbar": "Samsung Soundbar",
