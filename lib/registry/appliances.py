@@ -409,14 +409,14 @@ def _ocf_setpoint(rep, _resources):
     return to_celsius(_in_ocf_range(rep), rep.get("units"))
 
 
-def _ocf_active(rep, _resources) -> bool:
+def _ocf_active(rep, resources) -> bool:
     """Whether the compartment is in use, so an idle one is offered nothing.
 
     Both compartments of a convertible cabinet report the same current temperature,
     because there is one physical compartment. Only the one whose setpoint is
-    believable is bound.
+    believable is bound. A Family Hub's is bound from the aggregate instead.
     """
-    return _in_ocf_range(rep) is not None
+    return _in_ocf_range(rep) is not None and not _is_family_hub(resources)
 
 
 def _ocf_compartment_in_use(compartment: str):
@@ -575,6 +575,49 @@ def _write_fridge_setpoint(compartment: str):
         )
 
     return write
+
+
+# 25K_REF_LCD_FHUB10.0 commits a setpoint only on the aggregate: the per-compartment
+# resource answers 2.04 and keeps its old value, and the aggregate refuses an item that
+# does not carry all its fields (reference #1113). So both the reading and the write go
+# there, matched on the item id because this board names no compartment. Kept to the
+# LCD_FHUB boards, which take an owner key: another refrigerator with unnamed items
+# (ARF-WW-M64-25) is reached without one, and nothing says its own way fails.
+def _is_family_hub(resources) -> bool:
+    model = (resources.get("/information/vs/0") or {}).get("x.com.samsung.da.modelNum")
+    return "LCD_FHUB" in str(model)
+
+
+def _family_hub_item(rep, compartment: str) -> dict:
+    return next((item for item in rep.get("x.com.samsung.da.items") or ()
+                 if isinstance(item, dict) and item.get("x.com.samsung.da.id")
+                 == _FRIDGE_ITEM_IDS[compartment]), {})
+
+
+def _family_hub_setpoint(compartment: str, titles: dict) -> Spec:
+    def write(value, rep):
+        item = _family_hub_item(rep, compartment)
+        target = from_celsius(value, item.get("x.com.samsung.da.unit"))
+        wanted = {**item, "x.com.samsung.da.desired": str(round(target))}
+        if _in_range(wanted) is None:
+            return None
+        return ["temperatures", "vs", "0"], {"x.com.samsung.da.items": [wanted]}
+
+    def options(rep, _resources) -> dict:
+        item = _family_hub_item(rep, compartment)
+        return _setpoint_slider(as_float(item.get("x.com.samsung.da.minimum")),
+                                as_float(item.get("x.com.samsung.da.maximum")),
+                                item.get("x.com.samsung.da.unit"))
+
+    def read(rep, _resources):
+        item = _family_hub_item(rep, compartment)
+        return to_celsius(_in_range(item), item.get("x.com.samsung.da.unit"))
+
+    return Spec(
+        f"target_temperature.{compartment.lower()}", "/temperatures/vs/0", read, write,
+        exists=lambda rep, resources: _is_family_hub(resources)
+        and _in_range(_family_hub_item(rep, compartment)) is not None,
+        options=options, titles=titles)
 
 
 # The convertible ("변온") compartment's current function, from /mode/vs/0's modes
@@ -813,6 +856,8 @@ REFRIGERATOR = Registry(
              _ocf_setpoint, _write_ocf_setpoint("freezer"),
              exists=_ocf_active, options=_ocf_options,
              titles={"en": "Freezer", "ko": "냉동실"}),
+        _family_hub_setpoint("Fridge", {"en": "Fridge", "ko": "냉장실"}),
+        _family_hub_setpoint("Freezer", {"en": "Freezer", "ko": "냉동실"}),
         # The vendor aggregate, for units that report nothing more precise. Gated on
         # the per-compartment resources being absent so the two never both bind.
         Spec("measure_temperature.freezer", "/temperatures/vs/0",
