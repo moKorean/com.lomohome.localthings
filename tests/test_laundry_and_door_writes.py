@@ -173,6 +173,20 @@ def test_a_cycle_already_on_the_panel_is_not_sent_again(washer):
     assert device.shown == {CYCLE: "1c"}
 
 
+def test_a_push_while_looking_does_not_send_a_held_cycle_again(washer):
+    """One owner's dryer starts when it is given a cycle."""
+    device = washer(["1C"])
+    look = device._session.read_resource
+
+    async def pushed(path):
+        device._last_notify_at += 1
+        return await look(path)
+
+    device._session.read_resource = pushed
+    asyncio.run(device._write(CYCLE, "1c"))
+    assert device._session.written == []
+
+
 def test_a_cycle_the_washer_drops_fails_instead_of_looking_set(washer):
     """Otherwise a Flow goes on to start the cycle on the panel (reference #9)."""
     device = washer(["21", "21", "21"])

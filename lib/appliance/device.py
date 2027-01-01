@@ -1433,10 +1433,11 @@ answers none is a different case, and the living-room air conditioner here
             held = self._held(spec, value, rep, body)
             repeat = repeat or held is not None
             # Asked again: a mode write may have finished, or a push come in, while this
-            # reading waited its turn. Sending one too many is the harmless mistake.
+            # reading waited its turn. Sending one too many is the harmless mistake, except
+            # for a cycle: one owner's dryer starts when it is given one.
             moving = (moving or spec.href in self._rereads
                       or pushed != self._last_notify_at)
-            if held is not None and not moving:
+            if held is not None and (spec.confirm or not moving):
                 await self.set_capability_value(capability, held)
                 await self._apply_href(spec.href)
                 return
