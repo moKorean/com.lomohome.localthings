@@ -24,6 +24,10 @@ class _Answered(ConnectionError):
     """A reply that is not the resource: the session is alive."""
 
 
+class WriteRefused(ConnectionError):
+    """The appliance answered a write with something other than success."""
+
+
 class Session:
     """One sustained DTLS-CoAP session to one appliance."""
 
@@ -407,7 +411,7 @@ class Session:
                     post_with, self._session, PROBE_GET_TIMEOUT_S)
 
         if code not in (0x44, 0x45):  # 2.04 Changed / 2.05 Content
-            raise ConnectionError(
+            raise WriteRefused(
                 f"POST /{'/'.join(path_segs)} -> {code >> 5}.{code & 0x1F:02d}"
             )
         if not payload:

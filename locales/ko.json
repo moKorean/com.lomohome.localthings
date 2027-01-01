@@ -13,6 +13,8 @@
     "value_unsupported": "이 가전은 {value}를 지원하지 않습니다.",
     "value_not_advertised": "이 가전은 {value}를 지원하지 않습니다. 가전이 광고하는 값: {supported}.",
     "write_rejected": "가전이 {capability}를 {value}로 설정하는 것을 거부했습니다.",
+    "refused_in_mode": "지금 운전 모드는 {mode}입니다. 가전은 모드에 따라 일부 설정을 거부합니다. 계속 거부되면 운전 모드를 먼저 바꿔 보세요.",
+    "smart_control_off": "스마트 제어가 꺼져 있습니다. 스마트 제어는 가전 본체에서만 켤 수 있습니다. 보통 본체의 스마트 제어(원격 제어) 버튼으로 켭니다.",
     "repair_no_device": "어느 기기를 복구하는지 판단할 수 없었습니다.",
     "already_paired": "이 가전은 이미 Homey에 추가되어 있습니다 ({model}, {host}). 기기 목록에서 열어 주세요.",
     "handshake_refused": "가전이 새 연결을 거부하고 있습니다. 보통 몇 분 안에 저절로 풀리며, 앱이 계속 재시도합니다.",

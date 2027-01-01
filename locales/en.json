@@ -13,6 +13,8 @@
     "value_unsupported": "This appliance does not support {value}.",
     "value_not_advertised": "This appliance does not support {value}. It advertises: {supported}.",
     "write_rejected": "The appliance refused to set {capability} to {value}.",
+    "refused_in_mode": "It is in {mode} mode now, and appliances refuse some settings in some modes. If it keeps refusing, change the mode first.",
+    "smart_control_off": "Smart Control is off. It can only be turned on at the appliance itself, usually with the Smart Control or Remote Control button.",
     "repair_no_device": "Could not tell which device is being repaired.",
     "already_paired": "This appliance is already added to Homey ({model} at {host}). Open it from your device list instead.",
     "handshake_refused": "The appliance is refusing new connections. This usually clears itself within a few minutes; the app keeps retrying.",

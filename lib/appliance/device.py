@@ -46,7 +46,7 @@ from lib.registry import courses, fridge_doors
 from lib.registry.base import ValueNotAdvertised
 from lib.registry.shared import is_door
 from lib.resources import read_serial
-from lib.session import Session
+from lib.session import Session, WriteRefused
 
 ITEMS_FIELD = "x.com.samsung.da.items"
 OPTIONS_FIELD = "x.com.samsung.da.options"
@@ -1437,6 +1437,26 @@ answers none is a different case, and the living-room air conditioner here
             capability=self._label(spec.capability),
             value=self._label_value(spec.capability, value)))
 
+    def _refusal(self, capability: str, value) -> str:
+        """That the appliance refused, with the one circumstance most likely to be why.
+
+        It gives no reason itself, and its list of supported values does not change with
+        the mode, so this names what the user can look at and claims no more.
+        """
+        text = i18n.translate(
+            "error.write_rejected", self._language,
+            capability=self._label(capability), value=self._label_value(capability, value))
+        mode = self.get_capability_value("localthings_ac_mode")
+        if self.get_capability_value("localthings_smart_control") is False:
+            hint = i18n.translate("error.smart_control_off", self._language)
+        elif mode and capability not in ("localthings_ac_mode", "onoff"):
+            hint = i18n.translate(
+                "error.refused_in_mode", self._language,
+                mode=self._label_value("localthings_ac_mode", mode))
+        else:
+            return text
+        return f"{text} {hint}"
+
     def _held(self, spec, value, rep, body):
         """The value to show if `rep` already holds what is asked for, else None."""
         try:
@@ -1549,15 +1569,17 @@ answers none is a different case, and the living-room air conditioner here
         # the device is still reporting the old value.
         self._settling["/" + "/".join(path_segs)] = time.monotonic() + WRITE_SETTLE_S
         self.log(f"write {capability}={value!r} -> /{'/'.join(path_segs)} {body}")
-        response = await self._session.write(path_segs, body, **hurry)
-        if not Session.write_accepted(response):
+        try:
+            response = await self._session.write(path_segs, body, **hurry)
+            refused = not Session.write_accepted(response)
+        except WriteRefused as exc:
+            response, refused = exc, True
+        if refused:
             self.log(f"write {capability} refused, device said: {response}")
             # An urgent write may have gone out twice, with the first one answered late.
             if (repeat or spec.urgent) and await self._holds_after_all(spec, value, body):
                 return
-            raise RuntimeError(i18n.translate(
-                "error.write_rejected", self._language,
-                capability=self._label(capability), value=value))
+            raise RuntimeError(self._refusal(capability, value))
 
         for href in spec.also_moves:
             if href in self._resources:
