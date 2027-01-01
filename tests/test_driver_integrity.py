@@ -21,6 +21,8 @@ VIEWS = (
     "settings/index.html",
     "drivers/appliance/pair/configure.html",
     "drivers/appliance/repair/reconnect.html",
+    "drivers/soundbar/pair/configure.html",
+    "drivers/soundbar/repair/reconnect.html",
 )
 # The driver and device implementations live in lib/appliance/ so a per-type driver
 # can subclass them; drivers/appliance/*.py are thin shims that export a subclass.
@@ -30,9 +32,18 @@ MODULES = (
     "lib/appliance/device.py",
     "drivers/appliance/driver.py",
     "drivers/appliance/device.py",
+    "lib/av/driver.py",
+    "lib/av/device.py",
+    "drivers/soundbar/driver.py",
+    "drivers/soundbar/device.py",
     "app.py",
     "api.py",
 )
+# Where a module's classes inherit from, for those that build on another file.
+INHERITS = {
+    "lib/av/driver.py": ("lib/appliance/driver.py",),
+    "lib/av/device.py": ("lib/appliance/device.py",),
+}
 APP_ROOT = Path(__file__).parent.parent
 
 
@@ -80,8 +91,13 @@ def test_every_private_method_called_on_self_is_defined(filename):
     if not classes:
         pytest.skip(f"{filename} defines no classes")
 
+    inherited = set()
+    for base in INHERITS.get(filename, ()):
+        for cls in _classes(ast.parse((APP_ROOT / base).read_text())):
+            inherited |= _defined(cls)
+
     for cls in classes:
-        defined = _defined(cls)
+        defined = _defined(cls) | inherited
         # Inherited private helpers would be a design smell here, but allow anything
         # defined on a base class in the same file.
         for base in cls.bases:

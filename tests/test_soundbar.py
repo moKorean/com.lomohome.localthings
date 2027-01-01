@@ -1,0 +1,355 @@
+"""Soundbars, against the reference's dumps of them. None was ever connected here."""
+# ruff: noqa: F811 — the fixtures come from av_unit
+
+import asyncio
+import json
+import re
+from pathlib import Path
+
+import pytest
+from av_unit import (  # noqa: F401
+    DI,
+    Flow,
+    Unit,
+    av,
+    dump,
+    dumps,
+    load,
+    modules,
+    pair,
+    reach,
+    started,
+    text,
+)
+
+from lib import registry, support
+
+CAPABILITIES = Path(__file__).parent.parent / ".homeycompose/capabilities"
+ROOT = "/sec/networkaudio/"
+AUDIO, MODE = ROOT + "audio", ROOT + "mode"
+SETTING, REAR = ROOT + "av/soundsetting", ROOT + "surroundspeaker"
+INPUT, SOUND = "localthings_soundbar_input", "localthings_soundbar_sound_mode"
+FULL = [name for name in dumps("soundbar") if name not in ("soundbar_q800a", "soundbar_q990h")]
+
+
+def unit(name="soundbar_q935gh", **kwargs):
+    return Unit(*dump(name), **kwargs)
+
+
+def run(av, appliance, steps):
+    """Pair `appliance`, start it, and hand it to `steps`."""
+    av(appliance)
+
+    async def go():
+        device = await started("soundbar")
+        try:
+            return await steps(device)
+        finally:
+            await device.on_uninit()
+
+    return asyncio.run(go())
+
+
+# --- what the dumps say ------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", dumps("soundbar"))
+def test_a_soundbar_is_told_by_its_declared_type_alone(name):
+    resources, types = dump(name)
+    assert registry.resolve(resources, types).name == "soundbar"
+    assert registry.resolve(resources, ()) is None
+
+
+@pytest.mark.parametrize("name", FULL)
+def test_every_bar_has_power_volume_input_and_sound_mode(name):
+    resources, _types = dump(name)
+    found = registry._REGISTRY_BY_KEY["soundbar"].capabilities(resources)
+    assert {"onoff", "volume_set", "volume_mute", INPUT, SOUND} <= set(found)
+    assert found[0] == "onoff"
+
+
+@pytest.mark.parametrize("name,capability,value", [
+    ("soundbar_q700c", "onoff", False),
+    ("soundbar_q935gh", "volume_set", 0.08),
+    ("soundbar_s61b", INPUT, "optical"),
+    ("soundbar_q935gf", INPUT, "none"),          # streaming, which it does not name
+    ("soundbar_q935gh", SOUND, "AI adaptive sound"),
+    ("soundbar_q990h", "localthings_soundbar_spacefit", True),
+    ("soundbar_q990h", "localthings_soundbar_active_voice", False),
+    ("soundbar_q990h", "localthings_soundbar_rear_position", "Rear"),
+    ("soundbar_q935gh", "localthings_soundbar_active_voice", True),
+    ("soundbar_q850a", "speaker_playing", False),     # on the optical input
+])
+def test_what_a_dump_reads_as(name, capability, value):
+    resources, _types = dump(name)
+    spec = registry._REGISTRY_BY_KEY["soundbar"].spec_for(capability, resources)
+    assert spec.read(resources[spec.href], resources) == value
+
+
+def test_a_setting_that_is_not_there_gives_no_capability():
+    """Anything below nought is the bar saying it has no such setting."""
+    reg = registry._REGISTRY_BY_KEY["soundbar"]
+    found = reg.capabilities({
+        SETTING: {"activevoiceamplifier": -1, "spacefitsound": 0},
+        ROOT + "woofer": {"x.com.samsung.networkaudio.woofer": 0,
+                          "x.com.samsung.networkaudio.connection": "off"}})
+    assert found == ["localthings_soundbar_spacefit"]
+
+
+def test_every_value_in_a_dump_is_in_the_picker_before_it_is_narrowed():
+    """The manifest list counts until Homey takes the list of the device itself."""
+    for name in FULL:
+        resources, _types = dump(name)
+        for spec in registry._REGISTRY_BY_KEY["soundbar"].specs:
+            rep = resources.get(spec.href)
+            if not rep or spec.options is None or not spec.applies(resources):
+                continue
+            if "values" not in (options := spec.options(rep, resources)):
+                continue
+            declared = {row["id"]: row["title"] for row in json.loads(
+                (CAPABILITIES / f"{spec.capability}.json").read_text())["values"]}
+            for row in options["values"]:
+                assert declared[row["id"]] == row["title"], (name, spec.capability)
+
+
+# --- pairing -----------------------------------------------------------------
+
+
+def test_pairing_takes_the_key_and_knows_the_bar_by_its_device_id(av):
+    av(unit())
+    result = asyncio.run(pair("soundbar"))["result"]
+    device = result["device"]
+    assert result["registry"] == "soundbar"
+    assert device["data"]["id"] == DI
+    assert device["class"] == "speaker"
+    assert device["store"]["read_mode"] == "per_href"
+    assert device["capabilities"][0] == "onoff"
+
+
+def test_it_is_not_paired_without_its_device_id(av):
+    """Under its address instead, it would be somebody else after the next lease."""
+    class Forgetful(Unit):
+        def answer(self, href, query):
+            if href == "/oic/d" and (href, query) in self.gets[:-1]:
+                raise TimeoutError("lost")
+            return super().answer(href, query)
+
+    av(Forgetful(*dump("soundbar_q935gh")))
+    state = asyncio.run(pair("soundbar"))
+    assert "result" not in state and state["error"]
+
+
+def test_each_driver_turns_away_what_belongs_to_the_other(av):
+    av(unit())
+    error = asyncio.run(pair("appliance"))["error"]
+    assert error == text("error.other_driver", kind="Soundbar", driver="Samsung Soundbar")
+
+    av(Unit({"/doors/vs/0": {"x.com.samsung.da.items": [
+        {"x.com.samsung.da.id": "0", "x.com.samsung.da.openState": "Close"}]}},
+        ("oic.d.refrigerator",)))
+    error = asyncio.run(pair("soundbar"))["error"]
+    assert "Samsung Appliance" in error
+
+
+def test_a_certificate_is_never_offered(av):
+    """The bar would not answer to one, and the minutes of trying look like a fault."""
+    driver = object.__new__(load("soundbar/driver"))
+    driver._language = _english
+    with pytest.raises(ValueError, match="owner key"):
+        asyncio.run(driver._on_probe(None, {"host": "192.0.2.1"}))
+
+
+async def _english(*_):
+    return "en"
+
+
+# --- following it ------------------------------------------------------------
+
+
+def test_it_is_read_again_and_never_subscribed_to(av):
+    appliance = unit()
+
+    async def steps(device):
+        appliance.take(AUDIO, {"volume": 41})
+        await device._poll_once()
+        return device
+
+    device = run(av, appliance, steps)     # Unit fails the test on a subscription
+    assert device.values["volume_set"] == 0.41
+    assert device.available is True and device.klass == "speaker"
+
+
+def test_another_unit_at_the_address_is_not_followed(av):
+    appliance = unit()
+
+    async def steps(device):
+        appliance.take("/oic/d", {"di": "9f0c1a52-7b1e-4f0a-9a63-0123456789ab"})
+        with pytest.raises(RuntimeError, match=re.escape("192.0.2.10")):
+            await device._poll_once()
+
+    run(av, appliance, steps)
+
+
+def test_off_is_an_answer_and_silence_is_a_lost_connection(av):
+    appliance = unit()
+
+    async def steps(device):
+        appliance.take(ROOT + "switch/binary", {"value": False})
+        await device._poll_once()
+        assert device.values["onoff"] is False
+        appliance.take(ROOT + "switch/binary", {"value": True})
+        await device._poll_once()
+        appliance.deaf = True
+        with pytest.raises((TimeoutError, ConnectionError)):
+            await device._poll_once()
+        assert device.values["onoff"] is True
+
+    run(av, appliance, steps)
+
+
+def test_a_setting_that_goes_away_keeps_its_capability(av):
+    """A bar drops the subwoofer in standby. Taken off, it would take its Flows along."""
+    appliance = unit()
+
+    async def steps(device):
+        appliance.take(ROOT + "woofer", {"x.com.samsung.networkaudio.connection": "off"})
+        for _ in range(12):
+            await device._poll_once()
+        assert "localthings_soundbar_woofer" in device.capabilities
+        with pytest.raises(RuntimeError) as refused:
+            await device._write("localthings_soundbar_woofer", 3)
+        assert str(refused.value) == text("error.av_not_now", capability="Woofer level")
+
+    run(av, appliance, steps)
+    assert not appliance.posts
+
+
+# --- commands ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("capability,value,href,body", [
+    ("onoff", False, ROOT + "switch/binary", {"value": False}),
+    ("volume_set", 0.3, AUDIO, {"volume": 30}),
+    ("volume_mute", True, AUDIO, {"mute": True}),
+    (INPUT, "hdmi1", MODE, {"mode": "hdmi1"}),
+    (SOUND, "surround", ROOT + "soundmode", {
+        "x.com.samsung.networkaudio.soundmode": "surround"}),
+    ("localthings_soundbar_woofer", -9, ROOT + "woofer", {
+        "x.com.samsung.networkaudio.woofer": -9}),
+    ("localthings_soundbar_bass", 99, ROOT + "tone", {"x.com.samsung.networkaudio.bass": 6}),
+    ("localthings_soundbar_night_mode", True, ROOT + "advancedaudio", {
+        "x.com.samsung.networkaudio.nightmode": 1}),
+    ("localthings_soundbar_active_voice", False, SETTING, {"activevoiceamplifier": 0}),
+    ("localthings_soundbar_rear_position", "Front", REAR, {
+        "x.com.samsung.networkaudio.currentRearPosition": "Front"}),
+])
+def test_what_a_control_sends(av, capability, value, href, body):
+    appliance = unit()
+
+    async def steps(device):
+        await device._write(capability, value)
+        return device.values[capability]
+
+    shown = run(av, appliance, steps)
+    assert appliance.posts == [(href, body)]
+    assert shown == (6 if value == 99 else value)
+
+
+def test_a_change_the_bar_does_not_keep_is_an_error(av):
+    appliance = unit()
+    appliance.stubborn.add(MODE)
+
+    async def steps(device):
+        with pytest.raises(RuntimeError) as refused:
+            await device._write(INPUT, "hdmi1")
+        assert str(refused.value) == text(
+            "error.av_not_kept", capability="Input", value="HDMI")
+        assert device.values[INPUT] == "none"
+
+    run(av, appliance, steps)
+
+
+def test_a_value_the_bar_does_not_list_is_refused(av):
+    """The manifest has the sound modes of every bar; this one has no Game."""
+    appliance = unit()
+
+    async def steps(device):
+        for capability, value in ((SOUND, "game"), (INPUT, "none")):
+            with pytest.raises(RuntimeError, match=r"(?i)game pro|optical"):
+                await device._write(capability, value)
+
+    run(av, appliance, steps)
+    assert not appliance.posts
+
+
+def test_next_track_is_sent_once_even_when_the_reply_is_lost(av):
+    appliance = unit()
+
+    async def steps(device):
+        await device._write("speaker_next", True)
+        appliance.deaf = True
+        with pytest.raises((TimeoutError, ConnectionError)):
+            await device._write("speaker_next", True)
+
+    run(av, appliance, steps)
+    assert [body for _href, body in appliance.posts] == [{"modes": ["next"]}] * 2
+
+
+# --- Flow cards --------------------------------------------------------------
+
+
+def _driver():
+    driver = object.__new__(load("soundbar/driver"))
+    driver.homey = type("Homey", (), {})()
+    driver.homey.flow = Flow()
+    from av_unit import MANIFEST
+    driver.homey.manifest = MANIFEST
+    driver.logged = []
+    driver.log = lambda *args: driver.logged.append(" ".join(map(str, args)))
+    return driver
+
+
+def test_the_cards_offer_what_this_bar_has_and_run(av):
+    appliance = unit()
+
+    async def steps(device):
+        driver = _driver()
+        await driver.on_init()
+        assert not [line for line in driver.logged if "fail" in line]
+        cards = driver.homey.flow.cards
+        action = cards["actions", "set_soundbar_sound_mode"]
+        offered = await action.offers["value"]("", device=device)
+        assert [row["data"] for row in offered] == [
+            "standard", "surround", "game pro", "AI adaptive sound"]
+        picked = await action.offers["value"]("surr", device=device)
+        assert [row["name"] for row in picked] == ["Surround"]
+        await action.run({"device": device, "value": picked[0]})
+        condition = cards["conditions", "soundbar_sound_mode_is"]
+        assert await condition.run({"device": device, "value": picked[0]}) is True
+        assert await condition.run({"device": device, "value": offered[0]}) is False
+        await cards["actions", "set_soundbar_woofer"].run({"device": device, "value": 2})
+        assert await cards["conditions", "soundbar_night_mode_is"].run(
+            {"device": device}) is False
+        return cards
+
+    cards = run(av, appliance, steps)
+    assert appliance.sent(ROOT + "soundmode") and appliance.sent(ROOT + "woofer")
+    assert not [card for _kind, card in cards if "soundbar" not in card]
+
+
+# --- what leaves the Homey ---------------------------------------------------
+
+
+def test_a_report_hides_what_says_whose_bar_it_is():
+    resources = {
+        "/oic/p": {"pi": "platform", "mnmo": "HW-Q990H"},
+        "/oic/d": {"di": DI, "n": "Living room"},
+        ROOT + "deviceinfo": {"x.com.samsung.networkaudio.wifimac": "0011223344FF",
+                              "x.com.samsung.networkaudio.zigbeeMac": "0011223344FE"},
+        "/sec/tv/deviceinfo": {"x.com.samsung.tv.btmac": "0011223344FD",
+                               "x.com.samsung.tv.headendid": "town"},
+    }
+    shown = json.dumps(support.redact(resources))
+    for secret in ("platform", DI, "Living room", "0011223344", "town"):
+        assert secret not in shown
+    assert "HW-Q990H" in shown

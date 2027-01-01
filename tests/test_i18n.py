@@ -20,6 +20,8 @@ VIEWS = (
     "settings/index.html",
     "drivers/appliance/pair/configure.html",
     "drivers/appliance/repair/reconnect.html",
+    "drivers/soundbar/pair/configure.html",
+    "drivers/soundbar/repair/reconnect.html",
 )
 LANGUAGE_CODES = {
     "en", "ko", "nl", "de", "fr", "it", "sv", "no", "da", "es", "pl", "ru", "zh",

@@ -80,6 +80,9 @@ class Spec:
     # Give up on a silent session early and send again on a new one. Only for a write
     # that does no harm when it arrives twice.
     urgent: bool = False
+    # A command that acts on the current state, such as "next track": nothing to read
+    # back, and never sent twice.
+    relative: bool = False
 
     @property
     def writable(self) -> bool:
@@ -109,6 +112,8 @@ class Registry:
     # the language has to be chosen when the device is created; the user can
     # rename it afterwards either way.
     titles: dict = None
+    # The Homey driver that takes this type. No other one may pair it.
+    driver: str = "appliance"
 
     def title(self, language: str = "en") -> str:
         titles = self.titles or {}

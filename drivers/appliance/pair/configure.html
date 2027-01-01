@@ -342,6 +342,54 @@
     },
   };
 
+  // The soundbar and TV drivers use this same view, copied by scripts/sync_views.py.
+  // What they say differently, in place of the lines above.
+  var OWNER_KEY_ONLY = {
+    en: {
+      hostNoteOctet: 'Only the last number — your Homey is on this subnet, so the device is too. To reach a different subnet, type the whole address.',
+      probeFailed: 'Could not reach the device. {0}',
+      hostTitle: 'Add a soundbar or TV',
+      hostLede: 'Switch the device on first. The port is detected automatically. Find the address in your router’s client list.',
+      needHost: 'Enter the device’s IP address.',
+      creating: 'Connected. Adding the device…',
+      unsupported: 'Connected successfully, but this type of device is not supported yet.',
+      keyLede: 'Samsung soundbars and TVs accept only their own owner key. This app can use a key you already have, but it cannot obtain one. Enter it here.',
+      keyNotice: 'The key is stored on your Homey without encryption, and is not shown again after it is saved. Anyone who has it can control this device on your network.',
+      keyConnecting: 'Connecting with the key and reading the device… this can take two minutes.',
+      stage_read: 'Connected. Reading the device…',
+    },
+    ko: {
+      hostNoteOctet: '마지막 숫자만 입력하세요. Homey가 이 서브넷에 있으니 기기도 같은 서브넷에 있습니다. 다른 서브넷이라면 주소 전체를 입력하세요.',
+      probeFailed: '기기에 연결하지 못했습니다. {0}',
+      hostTitle: '사운드바 또는 TV 추가',
+      hostLede: '먼저 기기를 켜 두세요. 포트는 자동으로 찾습니다. 주소는 공유기의 접속 기기 목록에서 확인할 수 있습니다.',
+      needHost: '기기의 IP 주소를 입력하세요.',
+      creating: '연결됨. 기기를 추가하는 중…',
+      unsupported: '연결은 성공했지만 아직 지원되지 않는 기기 종류입니다.',
+      keyLede: '삼성 사운드바와 TV는 기기 고유의 소유자 키만 받습니다. 이 앱은 이미 갖고 있는 키를 쓸 수 있을 뿐, 키를 구해 주지는 못합니다. 그 키를 여기에 입력하세요.',
+      keyNotice: '키는 Homey에 암호화되지 않은 채로 저장되며, 저장한 뒤에는 다시 보여 주지 않습니다. 이 키를 가진 사람은 같은 네트워크에서 이 기기를 제어할 수 있습니다.',
+      keyConnecting: '키로 연결해 기기 상태를 읽는 중… 2분 정도 걸릴 수 있습니다.',
+      stage_read: '연결되었습니다. 기기 상태를 읽는 중…',
+    },
+  };
+
+  // Nothing here but the address and the key: the certificate and the search that needs
+  // it are no use to these devices.
+  function openOwnerKeyOnly() {
+    ['en', 'ko'].forEach(function (lang) {
+      for (var key in OWNER_KEY_ONLY[lang]) STRINGS[lang][key] = OWNER_KEY_ONLY[lang][key];
+    });
+    applyStrings();
+    show('boot', false);
+    show('btn-connect', false);
+    connect = connectKey;
+    document.getElementById('host').addEventListener('change', function () {
+      var host = resolvedHost();
+      if (validHost(host, hostWasPrefixed())) suggestIdentity(host);
+    });
+    openKeyForm();
+  }
+
   function t(key) {
     var s = STRINGS[LANG][key];
     if (s === undefined) s = STRINGS.en[key];
@@ -969,6 +1017,7 @@
       })
       .then(function (state) {
         SUBNET = String((state && state.subnet) || '').trim();
+        if (state.owner_key_only) return openOwnerKeyOnly();
         applyStrings();
         show('boot', false);
         show('setup', !state.has_credentials);
@@ -1018,6 +1067,7 @@
       try { document.getElementById('host').focus(); } catch (err) { /* ignore */ }
     });
     document.getElementById('host').addEventListener('keydown', function (e) {
+      // Looked up now: openOwnerKeyOnly replaces it.
       if (e.key === 'Enter') connect();
     });
     bootstrap();

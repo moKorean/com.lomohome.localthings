@@ -75,6 +75,8 @@ EVENT_LIKE = {
     "localthings_cooler_door_open",
     "localthings_freezer_door_open",
     "localthings_cvroom_door_open",
+    "localthings_soundbar_input",
+    "localthings_soundbar_sound_mode",
 }
 
 # Already covered by hand-written triggers; adding a generic one would fire twice
@@ -83,6 +85,18 @@ TRIGGERED_ELSEWHERE = {
     "localthings_alarm_code",
     "localthings_alarm_filter",
     "localthings_cycle_active",
+}
+
+# The other drivers' capabilities start with their own name. Everything else belongs to
+# the appliance driver.
+OTHER_DRIVERS = ("soundbar", "tv")
+
+# Values that differ per device, so the card asks the device instead of listing them.
+# Their drivers answer, in lib/av/driver.py.
+LISTED_BY_THE_DEVICE = {
+    "localthings_soundbar_input",
+    "localthings_soundbar_sound_mode",
+    "localthings_soundbar_rear_position",
 }
 
 BOOL_STATES = [
@@ -114,17 +128,24 @@ def titles(definition: dict) -> tuple[str, str]:
     return _flow_safe(en), _flow_safe(ko)
 
 
+def driver_of(capability: str) -> str:
+    return next((name for name in OTHER_DRIVERS
+                 if capability.startswith(f"localthings_{name}_")), "appliance")
+
+
 def device_arg(capability: str) -> dict:
     # The filter is what keeps the card list scoped to appliances that have this.
     return {
         "name": "device",
         "type": "device",
-        "filter": f"driver_id=appliance&capabilities={capability}",
+        "filter": f"driver_id={driver_of(capability)}&capabilities={capability}",
     }
 
 
-def value_arg(definition: dict) -> dict:
+def value_arg(capability: str, definition: dict) -> dict:
     """The argument a card needs to carry a value of this capability's type."""
+    if capability in LISTED_BY_THE_DEVICE:
+        return {"name": "value", "type": "autocomplete"}
     kind = definition.get("type")
     if kind == "boolean":
         return {"name": "state", "type": "dropdown", "values": BOOL_STATES}
@@ -168,7 +189,7 @@ def action_card(capability: str, definition: dict) -> dict | None:
             "ko": "가전이 변경을 거부하면 플로우를 실패로 처리합니다. 이루지 못한 "
                   "성공을 보고하지 않습니다.",
         },
-        "args": [device_arg(capability), value_arg(definition)],
+        "args": [device_arg(capability), value_arg(capability, definition)],
     }
 
 
@@ -187,13 +208,13 @@ def condition_card(capability: str, definition: dict) -> dict | None:
             "en": f"{en} !{{{{is|is not}}}} at least [[value]]{suffix}",
             "ko": f"{ko} [[value]]{suffix} !{{{{이상|미만}}}}",
         }
-        args = [device_arg(capability), value_arg(definition)]
+        args = [device_arg(capability), value_arg(capability, definition)]
     elif kind in ("enum", "string"):
         title = {
             "en": f"{en} !{{{{is|is not}}}} [[value]]",
             "ko": f"{ko} [[value]] !{{{{임|아님}}}}",
         }
-        args = [device_arg(capability), value_arg(definition)]
+        args = [device_arg(capability), value_arg(capability, definition)]
     else:
         return None
     return {

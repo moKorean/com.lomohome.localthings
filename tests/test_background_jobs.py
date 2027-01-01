@@ -395,7 +395,8 @@ def test_every_stage_has_words_and_every_job_is_collected_by_number(path):
     assert {"ports", "connect", "read", "cause", "waiting", "checking"} == stages
     if "pair" in str(path):
         stages.discard("checking")      # only a repair searches through this job
+    table = text.split("var OWNER_KEY_ONLY")[0]     # which only rewords some of them
     for stage in stages:
-        assert len(re.findall(rf"^ +stage_{stage}:", text, re.M)) == 2, stage
+        assert len(re.findall(rf"^ +stage_{stage}:", table, re.M)) == 2, stage
     assert text.count("'job_status'") == 1
     assert "H.emit('job_status', { attempt: attempt })" in text

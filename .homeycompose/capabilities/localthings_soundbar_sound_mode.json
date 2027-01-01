@@ -1,0 +1,69 @@
+{
+  "type": "enum",
+  "title": {
+    "en": "Sound mode",
+    "ko": "음향 모드"
+  },
+  "getable": true,
+  "setable": true,
+  "uiComponent": "picker",
+  "values": [
+    {
+      "id": "standard",
+      "title": {
+        "en": "Standard",
+        "ko": "표준"
+      }
+    },
+    {
+      "id": "surround",
+      "title": {
+        "en": "Surround",
+        "ko": "서라운드"
+      }
+    },
+    {
+      "id": "game",
+      "title": {
+        "en": "Game",
+        "ko": "게임"
+      }
+    },
+    {
+      "id": "game pro",
+      "title": {
+        "en": "Game Pro",
+        "ko": "게임 프로"
+      }
+    },
+    {
+      "id": "adaptive sound",
+      "title": {
+        "en": "Adaptive Sound",
+        "ko": "어댑티브 사운드"
+      }
+    },
+    {
+      "id": "AI adaptive sound",
+      "title": {
+        "en": "AI Adaptive Sound",
+        "ko": "AI 어댑티브 사운드"
+      }
+    },
+    {
+      "id": "music",
+      "title": {
+        "en": "Music",
+        "ko": "음악"
+      }
+    },
+    {
+      "id": "DTS Virtual:X",
+      "title": {
+        "en": "DTS Virtual:X",
+        "ko": "DTS Virtual:X"
+      }
+    }
+  ],
+  "icon": "/assets/capabilities/mdi-surround-sound.svg"
+}

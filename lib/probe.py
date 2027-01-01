@@ -28,8 +28,21 @@ from .const import (
     PROBE_PORT_RANGE,
 )
 from .owner_key import OwnerKey, session_credentials
-from .per_href import BATCH_QUERY, READ_BATCH_QUERY, READ_PER_HREF, read_every
-from .resources import parse_device0, read_serial
+from .per_href import (
+    BATCH_QUERY,
+    ONE_RESOURCE_ONLY,
+    READ_BATCH_QUERY,
+    READ_PER_HREF,
+    read_every,
+    read_one,
+)
+from .resources import (
+    OIC_D,
+    OIC_P,
+    is_av,
+    parse_device0,
+    read_serial,
+)
 
 # Fatal alerts the appliance sends when it is reading our plaintext handshake
 # against an association it still believes is live — the aftermath of a previous
@@ -408,6 +421,24 @@ def _read_device_types(session) -> tuple:
     return tuple(str(t) for t in types if str(t) != "oic.wk.d")
 
 
+def _read_av_identity(session) -> dict:
+    """`/oic/d` and `/oic/p` of a soundbar or TV: which one it is, and its model.
+
+    The first has to answer. Without it the device would be paired under its address.
+    """
+    found = {}
+    for href in (OIC_D, OIC_P):
+        for _attempt in range(3):
+            with contextlib.suppress(*ONE_RESOURCE_ONLY):
+                rep = read_one(session, href)
+                if rep:
+                    found[href] = rep
+                break
+    if OIC_D not in found:
+        raise ConnectionError("the appliance did not say which one it is")
+    return found
+
+
 def _read_with_owner_key(session) -> tuple[dict, str | None]:
     """(resources, how to read them again) over an open owner-key session.
 
@@ -492,11 +523,17 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
             report(stage="read", port=port)
             if owner_key is not None:
                 resources, read_mode = _read_with_owner_key(session)
+                types = _read_device_types(session)
+                if read_mode == READ_PER_HREF and not types:
+                    # Nothing else names a soundbar or TV, so a lost reply is made up for.
+                    types = _read_device_types(session)
+                if is_av(types):
+                    resources = {**resources, **_read_av_identity(session)}
                 return {
                     "port": port,
                     "serial": read_serial(resources, host, port),
                     "resources": resources,
-                    "device_types": _read_device_types(session),
+                    "device_types": types,
                     "read_mode": read_mode,
                     "ephemeral_source_port": source_attempt is None,
                 }

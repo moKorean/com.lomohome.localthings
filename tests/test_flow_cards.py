@@ -87,7 +87,11 @@ def test_no_card_points_at_a_capability_that_does_not_exist(capabilities):
                         ), f"{kind}/{name} filters on unknown {wanted}"
 
 
-def test_every_card_is_scoped_to_this_driver(capabilities):
+def _driver_of(name: str) -> str:
+    return "soundbar" if "soundbar_" in name else "appliance"
+
+
+def test_every_card_is_scoped_to_its_driver(capabilities):
     """Without a driver filter a card is offered for every device on the Homey."""
     for kind in ("actions", "conditions", "triggers"):
         for name, card in cards(kind).items():
@@ -96,8 +100,9 @@ def test_every_card_is_scoped_to_this_driver(capabilities):
             ]
             assert device_args, f"{kind}/{name} has no device argument"
             for arg in device_args:
-                assert "driver_id=appliance" in (arg.get("filter") or ""), (
-                    f"{kind}/{name} is not scoped to the appliance driver"
+                driver = _driver_of(name)
+                assert f"driver_id={driver}" in (arg.get("filter") or "").split("&"), (
+                    f"{kind}/{name} is not scoped to the {driver} driver"
                 )
 
 

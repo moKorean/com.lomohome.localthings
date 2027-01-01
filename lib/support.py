@@ -62,6 +62,23 @@ _UNIT_FIELD_EXACT = (
     "laststatus",
     "connectioninfo",
     "hubeui",
+    # A soundbar or TV: the platform id, its radios (see also the "mac" ending below),
+    # and what says which cable service and account it is set up for.
+    "pi",
+    "piid",
+    "bleaddr",
+    "mbrname",
+    "headendid",
+    "lineupid",
+    "msoid",
+    "msoname",
+    "providername",
+    "mobileid",
+    "inputname",
+    "bixbyserviceid",
+    "mapuuid",
+    "logid",
+    "sessionid",
 )
 
 # Matched anywhere in the field name: credentials and account data, where missing a
@@ -143,6 +160,7 @@ def _is_unit_field(name: str) -> bool:
     return (
         tail in _UNIT_FIELD_EXACT
         or tail.startswith(_UNIT_FIELD_PREFIXES)
+        or tail.endswith("mac")      # wifimac, ethmac, btmac, p2pmac, zigbeeMac
         or any(part in lowered for part in _SENSITIVE_SUBSTRINGS)
     )
 

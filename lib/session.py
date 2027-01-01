@@ -20,7 +20,7 @@ from .probe import local_source_port, peer_holds_stale_session
 from .resources import INFORMATION_HREF, parse_device0
 
 
-class _Answered(ConnectionError):
+class Answered(ConnectionError):
     """A reply that is not the resource: the session is alive."""
 
 
@@ -29,7 +29,8 @@ class Session:
 
     def __init__(self, host: str, port: int, cert_pem: str, key_pem: str, log=print,
                  on_notification=None, owner_key: OwnerKey | None = None,
-                 read_mode: str | None = None, ephemeral_port: bool = False):
+                 read_mode: str | None = None, ephemeral_port: bool = False,
+                 also: tuple = ()):
         self._host = host
         self._port = port
         self._cert_pem = cert_pem
@@ -37,6 +38,10 @@ class Session:
         self._owner_key = owner_key
         self._read_mode = read_mode
         self._ephemeral_port = ephemeral_port
+        # Read besides what the appliance lists. The first says which one it is.
+        self._also = tuple(also)
+        # How long a handshake may take. None leaves it to the library.
+        self.handshake_timeout: float | None = None
         # Reading one resource at a time: what has been read, which of it matters to a
         # capability, and what changed while a round was under way.
         self._known: dict = {}
@@ -102,7 +107,10 @@ class Session:
                 local_port=local_port,
                 on_notification=self._dispatch,
             )
-            session.connect()
+            if self.handshake_timeout is None:
+                session.connect()
+            else:
+                session.connect(timeout=self.handshake_timeout)
             session.start_reader()
             return session
 
@@ -234,7 +242,7 @@ class Session:
                 await self._connect_unlocked()
                 try:
                     self._known, self._missing = await self._run(
-                        per_href.read_every, self._session)
+                        per_href.read_every, self._session, self._also)
                 except (ConnectionError, TimeoutError):
                     await self._close_unlocked(dead=True)
                     raise
@@ -243,10 +251,11 @@ class Session:
                     raise ConnectionError("too few of the listed resources answered")
             return dict(self._known)
 
-        first = INFORMATION_HREF if INFORMATION_HREF in self._known else min(self._known)
+        first = next((href for href in (INFORMATION_HREF, *self._also)
+                      if href in self._known), min(self._known))
         self._known[first] = await self.read_resource(per_href.segments(first))
         self._rounds += 1
-        wanted = set(self._known)
+        wanted = self._known.keys() - per_href.UNREAD
         full = self.interest is None or not self._rounds % PER_HREF_FULL_EVERY
         if not full:
             wanted &= self.interest
@@ -310,7 +319,7 @@ class Session:
                 await self._connect_unlocked()
                 try:
                     payload = await self._get_unlocked(path_segs, timeout=first_wait)
-                except _Answered:
+                except Answered:
                     raise
                 except (ConnectionError, TimeoutError):
                     await self._close_unlocked(dead=True)
@@ -325,7 +334,7 @@ class Session:
                 return await self._get_unlocked(path_segs, query)
             except (ConnectionError, TimeoutError) as exc:
                 self._log(f"GET /{'/'.join(path_segs)} failed ({exc}); reconnecting")
-                await self._close_unlocked(dead=not isinstance(exc, _Answered))
+                await self._close_unlocked(dead=not isinstance(exc, Answered))
                 await self._connect_unlocked()
                 return await self._get_unlocked(path_segs, query)
 
@@ -340,13 +349,14 @@ class Session:
 
         code, payload = await self._run(do_get)
         if code != 0x45 or not payload:
-            raise _Answered(
+            raise Answered(
                 f"GET /{'/'.join(path_segs)} -> {code >> 5}.{code & 0x1F:02d}"
             )
         return payload
 
     async def write(self, path_segs: list[str], body: dict,
-                    first_wait: float = PROBE_GET_TIMEOUT_S) -> dict:
+                    first_wait: float = PROBE_GET_TIMEOUT_S,
+                    resend: bool = True) -> dict:
         """POST a resource update and return the device's parsed response.
 
         The device echoes the new value plus a `controlResponse.result` flag; a
@@ -365,6 +375,8 @@ class Session:
         4.05 to every write it will never accept.
 
         `first_wait` is how long the session at hand gets before it is taken for dead.
+        Without `resend` a lost reply is an error, for a command such as "next track"
+        that would be carried out twice.
         """
         encoded = cbor2.dumps(body)
         self._touched.add("/" + "/".join(path_segs))
@@ -380,6 +392,8 @@ class Session:
             except (ConnectionError, TimeoutError) as exc:
                 self._log(f"POST /{'/'.join(path_segs)} failed ({exc}); reconnecting")
                 await self._close_unlocked(dead=True)
+                if not resend:
+                    raise
                 await self._connect_unlocked()
                 code, payload = await self._run(
                     post_with, self._session, PROBE_GET_TIMEOUT_S)

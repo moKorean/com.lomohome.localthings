@@ -23,7 +23,7 @@
     "probe_handshake_refused": "The appliance at {host} would not start a connection. That normally means it is still holding the previous one — wait a minute or two and try again.",
     "probe_handshake_timeout": "The appliance at {host} did not answer the connection request in time. It may be switched off, on a poor network connection, or still holding the previous connection — check it and try again in a minute or two.",
     "probe_certificate_refused": "The appliance at {host} connected but then answered nothing, which is what it does when it will not accept the client certificate. Issue a fresh one in Settings → Apps → SmartThings Local and try again.",
-    "probe_owner_key_required": "The appliance at {host} accepts only its own owner key, not the certificate this app uses. Family Hub refrigerators and some LCD ovens and washer-dryers work this way. If you have its owner key, you can connect with it; issuing a new certificate will not help. Televisions and soundbars work this way too, but this app does not support them yet.",
+    "probe_owner_key_required": "The appliance at {host} accepts only its own owner key, not the certificate this app uses. Family Hub refrigerators and some LCD ovens and washer-dryers work this way. If you have its owner key, you can connect with it; issuing a new certificate will not help. A TV or soundbar works this way too: go back and add it as “Samsung TV” or “Samsung Soundbar”.",
     "repair_superseded": "A later repair of this appliance was started, so this one changed nothing.",
     "still_working": "The previous attempt is still running. Wait for it to finish and try again.",
     "owner_identity_invalid": "The owner identity has to be a UUID, for example 12345678-1234-1234-1234-123456789abc.",
@@ -33,7 +33,11 @@
     "owner_key_unreadable": "The appliance at {host} accepted the owner key, but too little of its state could be read. Make sure it is switched on and try again.",
     "owner_key_not_saved": "The owner key works, but Homey could not store it, so nothing was changed. Try again.",
     "cycles_not_listed": "This appliance does not list the cycles it accepts, so {capability} cannot be chosen from here. Choose it on the appliance.",
-    "not_kept": "The appliance accepted {capability} = {value} and then did not change. Check that Smart Control is on and that no cycle is running. If it still happens, this model only follows its own panel."
+    "not_kept": "The appliance accepted {capability} = {value} and then did not change. Check that Smart Control is on and that no cycle is running. If it still happens, this model only follows its own panel.",
+    "other_driver": "This is a {kind}. Go back and add it as “{driver}” instead.",
+    "av_owner_key_only": "This device takes nothing but its own owner key. Enter the key to connect.",
+    "av_not_now": "{capability} is not available right now. It can depend on the input, the sound mode or what is connected.",
+    "av_not_kept": "The device accepted {capability} = {value} and then did not change."
   },
   "timeline": {
     "localthings_ac_mode": "**{name}**: mode {previous} → {value}",
@@ -47,5 +51,10 @@
     "Fan": "Fan",
     "Heat": "Heat",
     "Wind": "Wind"
+  },
+  "driver": {
+    "appliance": "Samsung Appliance",
+    "soundbar": "Samsung Soundbar",
+    "tv": "Samsung TV"
   }
 }

@@ -1,0 +1,55 @@
+{
+  "type": "enum",
+  "title": {
+    "en": "Input",
+    "ko": "입력"
+  },
+  "getable": true,
+  "setable": true,
+  "uiComponent": "picker",
+  "values": [
+    {
+      "id": "arc",
+      "title": {
+        "en": "TV (ARC/eARC)",
+        "ko": "TV (ARC/eARC)"
+      }
+    },
+    {
+      "id": "hdmi1",
+      "title": {
+        "en": "HDMI",
+        "ko": "HDMI"
+      }
+    },
+    {
+      "id": "optical",
+      "title": {
+        "en": "Optical / D.IN",
+        "ko": "광 입력 / D.IN"
+      }
+    },
+    {
+      "id": "bt",
+      "title": {
+        "en": "Bluetooth",
+        "ko": "블루투스"
+      }
+    },
+    {
+      "id": "wifiidle",
+      "title": {
+        "en": "Wi-Fi",
+        "ko": "Wi-Fi"
+      }
+    },
+    {
+      "id": "none",
+      "title": {
+        "en": "Not reported",
+        "ko": "알 수 없음"
+      }
+    }
+  ],
+  "icon": "/assets/capabilities/mdi-import.svg"
+}

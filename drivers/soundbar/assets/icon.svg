@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 960" width="960" height="960">
+<style>
+  path, rect, line, circle { fill: none; stroke: #000; stroke-linecap: round; stroke-linejoin: round; }
+  .o { stroke-width: 40; }
+  .d { stroke-width: 20; }
+</style>
+<rect class="o" x="570" y="190" width="250" height="330" rx="40"/>
+<circle class="d" cx="695" cy="355" r="80"/>
+<rect class="o" x="80" y="590" width="800" height="180" rx="60"/>
+<circle class="d" cx="200" cy="680" r="42"/>
+<circle class="d" cx="760" cy="680" r="42"/>
+<line class="d" x1="330" y1="680" x2="630" y2="680"/>
+</svg>

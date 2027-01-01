@@ -35,10 +35,6 @@ REFERENCE = HERE.parent / "localthings-reference"
 # with the reason. Dropping a type in here is a decision, not a backlog entry —
 # docs/BACKLOG.md carries what would change it.
 UNPORTED_TYPES: dict[str, str] = {
-    "soundbar": (
-        "35 /sec/networkaudio/* resources and a discovery path for boards that "
-        "serve no /device/0 at all; not an appliance, and none here to measure"
-    ),
     "robot_vacuum": "POWERbot R7040; no unit here, nothing to verify a mapping against",
     "tv": (
         "answers only to the owner's pre-shared key, which this app has no way to "

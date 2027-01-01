@@ -36,6 +36,9 @@ STORE_OWNER_IDENTITY = "owner_identity"
 STORE_OWNER_KEY = "owner_key"
 STORE_READ_MODE = "read_mode"
 STORE_EPHEMERAL_PORT = "ephemeral_source_port"
+# A TV's own: the addresses a magic packet wakes it at, and the apps it was seen running.
+STORE_WAKE_MACS = "wake_macs"
+STORE_KNOWN_APPS = "known_apps"
 
 # The DTLS/CoAP local API binds somewhere in this ephemeral range; which port
 # depends on firmware. Newer builds answer on 49154/49155, but older ones have

@@ -1,0 +1,27 @@
+{
+  "type": "enum",
+  "title": {
+    "en": "Rear speaker position",
+    "ko": "후면 스피커 위치"
+  },
+  "getable": true,
+  "setable": true,
+  "uiComponent": "picker",
+  "values": [
+    {
+      "id": "Rear",
+      "title": {
+        "en": "Rear",
+        "ko": "뒤"
+      }
+    },
+    {
+      "id": "Front",
+      "title": {
+        "en": "Front",
+        "ko": "앞"
+      }
+    }
+  ],
+  "icon": "/assets/capabilities/mdi-speaker-multiple.svg"
+}

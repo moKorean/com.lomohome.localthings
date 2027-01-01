@@ -178,6 +178,9 @@ class ApplianceDevice(device.Device):
     _owner_key: OwnerKey | None = None
     _read_mode: str | None = None
     _ephemeral_port = False
+    # The driver this device belongs to, and so the types it may turn out to be.
+    DRIVER_ID = "appliance"
+    _NOT_KEPT = "error.not_kept"
 
     async def on_init(self) -> None:
         store = self.get_store()
@@ -1062,7 +1065,8 @@ answers none is a different case, and the living-room air conditioner here
 
         if self._registry is None:
             self._device_types = await self._read_device_types()
-            self._registry = registry.resolve(self._resources, self._device_types)
+            found = registry.resolve(self._resources, self._device_types)
+            self._registry = found if found and found.driver == self.DRIVER_ID else None
             if self._registry is None:
                 raise RuntimeError(i18n.translate("error.not_recognised", self._language))
             unbound = registry.unbound_hrefs(self._resources, self._registry)
@@ -1149,15 +1153,7 @@ answers none is a different case, and the living-room air conditioner here
 
         # Removals last: a device briefly holding both sets is harmless, whereas a
         # device that has had everything removed and then fails to add is not.
-        # Nor is anything removed for a resource that is listed and has not answered yet:
-        # a lost reply would take the Flows that use it along.
-        unheard = set() if self._owner_key is None else {
-            spec.capability for spec in self._registry.specs
-            if spec.href in self._session.missing}
-        if "/door/cvroom/0" in getattr(self._session, "missing", ()):
-            # Whether the freezer reading is the freezer door depends on this one.
-            unheard.add("localthings_freezer_door_open")
-        for capability in sorted(current - wanted - unheard):
+        for capability in sorted(current - wanted - self._undecided()):
             # No washer meters its power, so its empty tile goes. Whether an oven or a
             # range answers -500 only while idle is unmeasured, so a tile that has ever
             # shown a number stays: removing it would break the Flows that use it.
@@ -1180,6 +1176,20 @@ answers none is a different case, and the living-room air conditioner here
                 )
             except Exception as exc:
                 self.log(f"listener for {capability} failed: {exc}")
+
+    def _undecided(self) -> set:
+        """Capabilities to keep although the last snapshot has nothing for them.
+
+        Nothing is removed for a resource that is listed and has not answered yet: a
+        lost reply would take the Flows that use it along.
+        """
+        unheard = set() if self._owner_key is None else {
+            spec.capability for spec in self._registry.specs
+            if spec.href in self._session.missing}
+        if "/door/cvroom/0" in getattr(self._session, "missing", ()):
+            # Whether the freezer reading is the freezer door depends on this one.
+            unheard.add("localthings_freezer_door_open")
+        return unheard
 
     async def _sync_device_class(self) -> None:
         """Adopt the class the registry declares for what this appliance turned out
@@ -1433,7 +1443,7 @@ answers none is a different case, and the living-room air conditioner here
                 return
         self.log(f"write {spec.capability}={value!r} was accepted and not kept: {shown!r}")
         raise RuntimeError(i18n.translate(
-            "error.not_kept", self._language,
+            self._NOT_KEPT, self._language,
             capability=self._label(spec.capability),
             value=self._label_value(spec.capability, value)))
 

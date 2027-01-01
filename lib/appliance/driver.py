@@ -113,6 +113,8 @@ class _Job:
 
 
 class ApplianceDriver(driver.Driver):
+    # Which of the registry's types this driver pairs.
+    DRIVER_ID = "appliance"
 
     async def on_init(self) -> None:
         self.log("LocalThings appliance driver init")
@@ -160,7 +162,9 @@ class ApplianceDriver(driver.Driver):
         except Exception as exc:
             self.log(f"reading capabilities from the manifest failed: {exc}")
             return []
-        return [c for c in declared if c.startswith("localthings_")]
+        # The soundbar and TV drivers listen to their own.
+        return [c for c in declared if c.startswith("localthings_")
+                and not c.startswith(("localthings_soundbar_", "localthings_tv_"))]
 
     # Generic listeners. Each closes over one capability id, so a card knows which
     # value it reads or writes without the listener having to be written out.
@@ -848,7 +852,7 @@ class ApplianceDriver(driver.Driver):
         """Probe one address and describe what it is."""
         result = await self._probe(host, cert_pem, key_pem)
         resources = result["resources"]
-        reg = registry.resolve(resources, result.get("device_types") or ())
+        reg = self._registry_for(result, language)
         identity = read_identity(resources)
         entry = {
             "host": host,
@@ -864,6 +868,18 @@ class ApplianceDriver(driver.Driver):
             entry["capability_count"] = len(reg.capabilities(resources))
             entry["device"] = self._device_payload(host, result, reg, language)
         return entry
+
+    def _registry_for(self, result: dict, language: str):
+        """The mapping for what was probed, or None if there is none.
+
+        Raises for a type that another of this app's drivers pairs, naming that one.
+        """
+        reg = registry.resolve(result["resources"], result.get("device_types") or ())
+        if reg is not None and reg.driver != self.DRIVER_ID:
+            raise ValueError(i18n.translate(
+                "error.other_driver", language, kind=reg.title(language),
+                driver=i18n.translate(f"driver.{reg.driver}", language)))
+        return reg
 
     def _device_payload(self, host: str, result: dict, reg, language: str,
                         owner_key: OwnerKey | None = None) -> dict:
@@ -1202,7 +1218,7 @@ class ApplianceDriver(driver.Driver):
                         owner_key: OwnerKey | None = None) -> dict:
         """What the pairing view needs to add the appliance at `host`, or to report it."""
         resources = result["resources"]
-        reg = registry.resolve(resources, result.get("device_types") or ())
+        reg = self._registry_for(result, language)
         identity = read_identity(resources)
         model = identity["model"].split("|")[0] or identity["description"]
 

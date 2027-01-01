@@ -1,0 +1,16 @@
+{
+  "type": "number",
+  "title": {
+    "en": "Treble",
+    "ko": "고음"
+  },
+  "getable": true,
+  "setable": true,
+  "uiComponent": "slider",
+  "min": -6,
+  "max": 6,
+  "step": 1,
+  "decimals": 0,
+  "icon": "/assets/capabilities/mdi-tune-vertical.svg",
+  "insights": false
+}

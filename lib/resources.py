@@ -3,7 +3,33 @@
 Ported from the reference integration's registry/batch.py and identity.py.
 """
 
+from uuid import UUID
+
 INFORMATION_HREF = "/information/vs/0"
+
+# A soundbar or TV has no `/information/vs/0`. What it is and which one it is are in the
+# two standard OCF resources instead, so for those types, and only those, both are kept
+# with the rest (reference `registry/flat.py`).
+OIC_D = "/oic/d"
+OIC_P = "/oic/p"
+SOUNDBAR_TYPE = "oic.d.networkaudio"
+TV_TYPE = "oic.d.tv"
+AV_TYPES = frozenset({SOUNDBAR_TYPE, TV_TYPE})
+
+
+def device_types(description) -> tuple:
+    """What `/oic/d` says the appliance is, or `()`."""
+    types = description.get("rt") if isinstance(description, dict) else None
+    if isinstance(types, str):
+        types = [types]
+    if not isinstance(types, (list, tuple)):
+        return ()
+    # 'oic.wk.d' is on every device and names nothing.
+    return tuple(str(t) for t in types if str(t) != "oic.wk.d")
+
+
+def is_av(types) -> bool:
+    return bool(AV_TYPES & set(types or ()))
 
 
 def is_stub_rep(rep) -> bool:
@@ -85,9 +111,23 @@ def read_serial(resources: dict, host: str, port: int) -> str:
     serial = (
         resources.get(INFORMATION_HREF, {}).get("x.com.samsung.da.serialNum") or ""
     )
+    if not serial and INFORMATION_HREF not in resources:
+        serial = _av_device_id(resources)
     if not serial or is_placeholder_serial(serial):
         return f"{host}:{port}"
     return str(serial)
+
+
+def _av_device_id(resources: dict) -> str:
+    """The OCF device id of a soundbar or TV, or "". It reports no serial number."""
+    description = resources.get(OIC_D) or {}
+    if not is_av(device_types(description)):
+        return ""
+    try:
+        device_id = UUID(str(description.get("di")))
+    except ValueError:
+        return ""
+    return str(device_id) if device_id.int else ""
 
 
 def read_identity(resources: dict) -> dict:
@@ -95,6 +135,7 @@ def read_identity(resources: dict) -> dict:
     info = resources.get(INFORMATION_HREF, {})
     return {
         "manufacturer": info.get("x.com.samsung.da.manufacturer") or "Samsung",
-        "model": info.get("x.com.samsung.da.modelNum") or "",
+        "model": (info.get("x.com.samsung.da.modelNum")
+                  or str((resources.get(OIC_P) or {}).get("mnmo") or "")),
         "description": info.get("x.com.samsung.da.description") or "",
     }

@@ -1,0 +1,16 @@
+{
+  "type": "number",
+  "title": {
+    "en": "Woofer level",
+    "ko": "우퍼 음량"
+  },
+  "getable": true,
+  "setable": true,
+  "uiComponent": "slider",
+  "min": -12,
+  "max": 6,
+  "step": 1,
+  "decimals": 0,
+  "icon": "/assets/capabilities/mdi-tune-vertical.svg",
+  "insights": false
+}

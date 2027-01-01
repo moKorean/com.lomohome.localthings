@@ -22,7 +22,8 @@ CAPABILITY_DIR = APP_ROOT / ".homeycompose" / "capabilities"
 SYSTEM_CAPABILITIES = {
     "onoff", "target_temperature", "measure_temperature", "measure_humidity",
     "measure_power", "meter_power", "measure_pm25", "measure_battery",
-    "measure_co2", "alarm_contact",
+    "measure_co2", "alarm_contact", "volume_set", "volume_mute", "speaker_playing",
+    "speaker_prev", "speaker_next", "speaker_track", "speaker_artist",
 }
 
 
@@ -185,7 +186,8 @@ def test_every_device_class_is_one_homey_accepts():
     while every other type works."""
     # Confirmed in use by published Homey apps; `other` is the documented fallback
     # for a device Homey has no specific class for.
-    accepted = {"other", "fan", "thermostat", "heater", "socket", "sensor", "light"}
+    accepted = {"other", "fan", "thermostat", "heater", "socket", "sensor", "light",
+                "speaker"}
     for name, reg in registry._REGISTRY_BY_KEY.items():
         assert reg.device_class in accepted, (
             f"{name} declares class {reg.device_class!r}, which is not a known "

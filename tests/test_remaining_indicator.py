@@ -78,6 +78,7 @@ def test_existing_device_gains_alias_and_keeps_legacy_on_refresh(reg, Device):
         _owner_key=None, _session=SimpleNamespace(missing=()),
         get_capabilities=lambda: list(current),
         add_capability=add, remove_capability=remove, log=Mock(),
+        _undecided=lambda: Device._undecided(device),
         register_capability_listener=Mock(), _make_listener=Mock(),
         get_capability_value=values.get, set_capability_value=set_value,
         _note_on_timeline=AsyncMock(), _maybe_trigger=AsyncMock(),

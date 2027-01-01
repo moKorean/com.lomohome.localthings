@@ -18,6 +18,8 @@ from lib.const import (
     SETTING_UI_LANGUAGE,
 )
 
+DRIVERS = ("appliance", "soundbar")
+
 
 async def _run(fn, *args):
     return await asyncio.get_running_loop().run_in_executor(None, fn, *args)
@@ -57,6 +59,12 @@ def _log(homey, message: str) -> None:
                 return
             except Exception:
                 pass
+
+
+def _devices(homey) -> list:
+    """Every paired device, whichever driver it belongs to."""
+    return [device for driver in DRIVERS
+            for device in homey.drivers.get_driver(driver).get_devices()]
 
 
 async def _stored(homey) -> tuple[str, str]:
@@ -223,7 +231,7 @@ async def resources(homey, **kwargs):
     wanted = str(params.get("host") or "").strip()
     raw = str(params.get("raw") or "").strip().lower() in ("1", "true", "yes")
     try:
-        devices = homey.drivers.get_driver("appliance").get_devices()
+        devices = _devices(homey)
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"}
 
@@ -280,7 +288,7 @@ async def write_resource(homey, **kwargs):
         return {"error": "host, path and a JSON object body are all required"}
 
     try:
-        devices = homey.drivers.get_driver("appliance").get_devices()
+        devices = _devices(homey)
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"}
     device = next(
@@ -336,7 +344,7 @@ async def read_resource(homey, **kwargs):
     segments = [s for s in path.strip("/").split("/") if s]
 
     try:
-        devices = homey.drivers.get_driver("appliance").get_devices()
+        devices = _devices(homey)
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"}
 
@@ -370,8 +378,7 @@ def _device_report(homey) -> list:
     a dev session — which replaces the installed app and removes it when it ends.
     """
     try:
-        driver = homey.drivers.get_driver("appliance")
-        devices = driver.get_devices()
+        devices = _devices(homey)
     except Exception as exc:
         return [f"unavailable: {type(exc).__name__}: {exc}"]
 

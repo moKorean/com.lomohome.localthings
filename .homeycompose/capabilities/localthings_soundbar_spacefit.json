@@ -1,0 +1,11 @@
+{
+  "type": "boolean",
+  "title": {
+    "en": "SpaceFit Sound",
+    "ko": "공간 맞춤 사운드"
+  },
+  "getable": true,
+  "setable": true,
+  "uiComponent": "toggle",
+  "icon": "/assets/capabilities/mdi-tune-vertical.svg"
+}
