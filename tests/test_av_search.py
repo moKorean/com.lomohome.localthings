@@ -103,8 +103,23 @@ def test_where_it_may_have_moved_to(monkeypatch, answering, advertised, quick, e
 
 def test_a_device_whose_usual_port_answers_is_not_searched(monkeypatch):
     """It was asked there already, and a wrong key is silence too."""
-    monkeypatch.setattr(search, "find", lambda host: pytest.fail("searched every port"))
+    monkeypatch.setattr(search, "find", lambda host, stop: pytest.fail("searched every port"))
     monkeypatch.setattr(search, "_speaking", lambda host: [49154])
-    assert search._anywhere(HOST) == []
+    assert search._anywhere(HOST, None) == []
     monkeypatch.setattr(search, "_speaking", lambda host: [41000, 5684])
-    assert search._anywhere(HOST) == [41000]
+    assert search._anywhere(HOST, None) == [41000]
+
+
+def test_the_port_that_answers_for_every_board_is_asked_and_never_believed(monkeypatch):
+    asked = []
+    monkeypatch.setattr(search, "probe_dtls_ports", lambda host, ports, **_: (
+        asked.extend(ports) or types.SimpleNamespace(responder_ports=(41000,))))
+    assert search._speaking(HOST) == [41000]
+    assert 5684 in asked and 49152 in asked
+
+
+def test_a_second_search_of_one_address_waits_and_can_be_stopped(monkeypatch):
+    stop = threading.Event()
+    with search._LOCKS.setdefault(HOST, threading.Lock()):
+        threading.Timer(0.1, stop.set).start()
+        assert search.find("localhost", stop=stop, passes=()) == []

@@ -6,6 +6,7 @@ search, which needs it.
 """
 
 import functools
+import threading
 
 from lib import i18n
 from lib.appliance.driver import ApplianceDriver
@@ -19,6 +20,7 @@ class AvDriver(ApplianceDriver):
     CHOICES: tuple[str, ...] = ()
 
     async def on_init(self) -> None:
+        self._stop_search = threading.Event()
         await super().on_init()
         for capability in self.CHOICES:
             stem = capability[len("localthings_"):]
@@ -27,6 +29,9 @@ class AvDriver(ApplianceDriver):
                 (self.homey.flow.get_action_card, f"set_{stem}"),
             ):
                 self._offer(getter, card_id, self._choices_of(capability))
+
+    async def on_uninit(self) -> None:
+        self._stop_search.set()
 
     def _offer(self, getter, card_id: str, listener, argument: str = "value") -> None:
         try:
@@ -82,7 +87,7 @@ class AvDriver(ApplianceDriver):
             super()._probe, host, *credentials, report=report, **extra)
         if report is None:      # one of many addresses, which nobody entered
             return await attempt()
-        return await search.and_again(attempt, host, report)
+        return await search.and_again(attempt, host, report, self._stop_search)
 
     async def _on_probe(self, job, data=None, **_) -> dict:
         raise ValueError(i18n.translate(

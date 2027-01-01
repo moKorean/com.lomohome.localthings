@@ -8,6 +8,7 @@ the dump's own.
 import asyncio
 import importlib.util
 import json
+import threading
 import types
 from pathlib import Path
 
@@ -217,6 +218,7 @@ async def pair(driver_id, language="en", **key):
     driver.log = lambda *args: driver.logged.append(" ".join(map(str, args)))
     driver.get_devices = lambda: []
     view = View()
+    driver._stop_search = threading.Event()
     await driver.on_pair(view)
     return await view.key(**key)
 

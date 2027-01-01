@@ -257,6 +257,8 @@ def test_whatever_the_reference_hides_of_a_soundbar_or_tv_is_hidden_here():
     {"x.com.samsung.tv.text": "SECRET"},
     {"x.com.samsung.tv.title": "SECRET", "x.com.samsung.tv.subtitle": "SECRET"},
     {"dn": "SECRET"},
+    {"title": "SECRET", "artist": "SECRET", "album": "SECRET", "trackUri": "SECRET"},
+    {"title": "SECRET", "description": "SECRET", "episode": ""},
     {"x.com.samsung.rsd": '{"bm": "a0:b1:c2:d3", "wifimac": "SECRET'},
 ])
 def test_what_names_a_person_or_a_habit_is_hidden(resource):

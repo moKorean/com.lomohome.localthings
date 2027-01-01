@@ -4,6 +4,7 @@
 import asyncio
 import json
 import re
+import threading
 from pathlib import Path
 
 import pytest
@@ -436,25 +437,123 @@ def test_every_port_is_asked_only_when_the_old_one_is_closed(av, monkeypatch):
     monkeypatch.setattr(search, "find", lambda host, di, stop: searches.append(di) or [])
 
     async def steps(device):
+        async def fail():
+            await device._follow_moved_port()
+            if device._searching:
+                await device._searching
+
         old = device._port
-        await device._follow_moved_port()
+        await fail()
         assert searches == []               # silent, so most likely off
 
         closed.update({old, search.STACK_PORT})
-        await device._follow_moved_port()
+        await fail()
         assert searches == []               # on, and its service still starting
 
         closed.discard(search.STACK_PORT)
-        await device._follow_moved_port()
-        await device._follow_moved_port()
+        await fail()
+        await fail()
         assert searches == [DI]             # found nothing, so not again at once
-        assert device._search_after - module.time.monotonic() > module.SEARCH_AGAIN_S
 
         device._search_after = 0
         closed.add(search.STACK_PORT)
         device._gone_since = module.time.monotonic() - module.BOOT_S
-        await device._follow_moved_port()
+        await fail()
         assert searches == [DI, DI]         # a bar that never opens that one
+        left = device._search_after - module.time.monotonic()
+        assert module.SEARCH_AGAIN_S < left <= 2 * module.SEARCH_AGAIN_S
+        await device._poll_once()
+        assert (device._searches, device._search_after) == (0, 0)
+
+    run(av, appliance, steps)
+
+
+@pytest.fixture
+def lost(av, monkeypatch):
+    """A bar whose port is closed, and a search that says where it is now."""
+    from lib.av import search
+    monkeypatch.setattr(search, "refuses", lambda host, port: port != search.STACK_PORT)
+
+    def install(appliance, find):
+        av(appliance)
+        monkeypatch.setattr(search, "find", find)
+
+    return install
+
+
+def test_a_search_goes_on_by_itself_and_reads_the_bar_it_found(av, lost):
+    appliance, calls = unit(), []
+    release = threading.Event()
+
+    def find(host, di, stop):
+        calls.append(di)
+        release.wait(5)
+        return [41000]
+
+    async def steps(device):
+        lost(appliance, find)
+        before = device._port
+        appliance.handshake = lambda port, _kwargs: (
+            None if port == 41000 else TimeoutError("x"))
+        await device._session.close()
+        appliance.take(AUDIO, {"volume": 66})
+        assert await device._follow_moved_port() is False
+        assert await device._follow_moved_port() is False
+        await asyncio.sleep(0.02)
+        assert calls == [DI] and device._port == before, "one search, and nobody waits for it"
+        release.set()
+        await device._searching
+        assert device.store["port"] == 41000 and device.values["volume_set"] == 0.66
+        assert device._searches == 0
+
+    run(av, appliance, steps)
+
+
+def test_a_port_that_refuses_the_key_is_no_reason_to_search_again_soon(av, lost):
+    from smartthings_local.errors import SessionError
+    appliance = unit()
+
+    async def steps(device):
+        lost(appliance, lambda *_: [41000])
+        before = device._port
+        await device._session.close()
+        appliance.handshake = lambda *_: SessionError()
+        for count in (1, 2, 3):
+            device._search_after = 0
+            await device._follow_moved_port()
+            await device._searching
+            assert device._searches == count
+        assert device._port == before
+
+    run(av, appliance, steps)
+
+
+def test_a_bar_that_is_removed_stops_looking_and_opens_nothing(av, lost):
+    appliance, stops = unit(), []
+
+    async def steps(device):
+        def find(host, di, stop):
+            stops.append(stop)
+            return [41000]
+
+        lost(appliance, find)
+        await device.on_uninit()
+        assert device._stop_search.is_set()
+        built = len(appliance.built)
+        assert await device._try_ports([41000, 41001]) is False
+        assert len(appliance.built) == built and appliance.open == 0
+
+    run(av, appliance, steps)
+
+
+def test_the_id_is_compared_however_it_is_written(av, monkeypatch):
+    from lib.av import search
+    appliance = unit()
+    monkeypatch.setattr(search, "moved", lambda *_: [40123])
+
+    async def steps(device):
+        appliance.take("/oic/d", {"di": DI.upper()})
+        assert await device._follow_moved_port() is True
 
     run(av, appliance, steps)
 
@@ -475,7 +574,7 @@ def hidden(av, monkeypatch):
         monkeypatch.setattr(search, "_speaking", lambda host: [])
         monkeypatch.setattr(search, "is_up", lambda host: up)
         monkeypatch.setattr(
-            search, "find", lambda host: appliance.searched.append(host) or [live])
+            search, "find", lambda host, stop: appliance.searched.append(host) or [live])
         return appliance
 
     return install
@@ -487,6 +586,44 @@ def test_a_bar_on_an_unusual_port_is_found_for_pairing(hidden):
     assert device["store"]["port"] == 41000
     assert appliance.searched == ["192.0.2.10"]
     assert probe.SEARCHED == {}
+
+
+def test_repair_finds_a_bar_on_an_unusual_port(av, hidden):
+    from lib.owner_key import OwnerKey
+    appliance = unit()
+
+    async def steps(device):
+        stages = []
+        hidden(appliance)
+        result = await device.use_owner_key(
+            OwnerKey("11111111-2222-4333-8444-555555555555", "ab" * 16), "192.0.2.10",
+            lambda **now: stages.append(now.get("stage")))
+        assert result["port"] == device.store["port"] == 41000
+        assert "search" in stages
+
+    run(av, appliance, steps)
+
+
+def test_something_that_has_just_started_to_play_can_be_skipped(av):
+    appliance = unit()
+    status = ROOT + "playback"
+    appliance.take(status, {"x.com.samsung.networkaudio.status": "IDLE"})
+
+    async def steps(device):
+        appliance.take(status, {"x.com.samsung.networkaudio.status": "PLAYING"})
+        await device._write("speaker_next", True)
+
+    run(av, appliance, steps)
+    assert appliance.posts == [(TRACK, {"modes": ["next"]})]
+
+
+def test_a_bar_in_standby_is_not_playing():
+    """It leaves the status of the last stream standing (HW-Q700C)."""
+    resources, _types = dump("soundbar_q935gh")
+    spec = registry._REGISTRY_BY_KEY["soundbar"].spec_for("speaker_playing", resources)
+    assert spec.read(resources[spec.href], resources) is True
+    resources[ROOT + "switch/binary"]["value"] = False
+    assert spec.read(resources[spec.href], resources) is False
 
 
 def test_an_address_with_nothing_there_is_not_searched(hidden):

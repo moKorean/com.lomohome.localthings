@@ -5,6 +5,7 @@ import asyncio
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,7 @@ P = tv.PREFIX
 INPUT, SOUND = "localthings_tv_input", "localthings_tv_sound_mode"
 CHANNEL, APP = "localthings_tv_channel", "localthings_tv_app"
 TV = registry._REGISTRY_BY_KEY["tv"]
+REAL = {}     # the times that `air` shortens
 
 
 class Set(Unit):
@@ -56,6 +58,8 @@ class Set(Unit):
 def air(av, monkeypatch):
     """`av`, with the network and the clock in between taken out."""
     from lib.av import tv as module
+    REAL.update({name: getattr(module, name) for name in (
+        "WAKE_S", "LOOK_AGAIN_S", "PORT_CHECK_AFTER_S")})
 
     def install(unit, woken_by=None):
         def send(macs, to):
@@ -346,6 +350,8 @@ def test_a_command_right_after_switching_off_is_refused(air):
 
     async def steps(device):
         await device._write("onoff", False)
+        # Nor is it asked: one that has gone dark by now would take 8 s over that.
+        device._ask = lambda **_: pytest.fail("asked a TV that is switching off")
         with pytest.raises(RuntimeError) as refused:
             await device._write("volume_set", 0.2)
         assert str(refused.value) == text("error.tv_off")
@@ -493,23 +499,51 @@ def test_a_helper_that_refuses_the_key_does_not_take_the_port(air, monkeypatch):
 
 
 def test_a_tv_back_on_another_port_is_found_while_it_is_turned_on(air, monkeypatch):
+    """In the proportions of the real thing: a port that is gone costs a whole handshake."""
     from lib.av import search
     from lib.av import tv as module
-    unit = Set()
+    unit, hurried = Set(), []
     air(unit)
-    monkeypatch.setattr(module, "PORT_CHECK_AFTER_S", 0)
 
     async def steps(device):
         unit.deaf = True
         await polls(device, 2)
+        for name in ("WAKE_S", "LOOK_AGAIN_S", "PORT_CHECK_AFTER_S"):
+            monkeypatch.setattr(module, name, REAL[name] / 25)
         unit.deaf = False
-        unit.handshake = lambda port, _kwargs: None if port == 40123 else TimeoutError("x")
+
+        def handshake(port, _kwargs):
+            if port == 40123:
+                return None
+            time.sleep(module.HANDSHAKE_S / 25)
+            return TimeoutError("x")
+
+        unit.handshake = handshake
         await device._session.close()
-        hurried = []
         monkeypatch.setattr(search, "moved", lambda host, port, quick=False: (
             hurried.append(quick) or [40123]))
         await device._write("onoff", True)
         assert device.store["port"] == 40123 and hurried == [True]
+
+    run(steps)
+
+
+def test_a_tv_in_standby_is_not_searched_over_and_over(air, monkeypatch):
+    """Its network can answer while its service is gone, and every poll shows it as off."""
+    from lib.av import search
+    unit, searches = Set(), []
+    air(unit)
+    monkeypatch.setattr(search, "refuses", lambda host, port: port != search.STACK_PORT)
+    monkeypatch.setattr(search, "find", lambda *_: searches.append(1) or [])
+
+    async def steps(device):
+        unit.deaf = True
+        for _ in range(6):
+            await polls(device, 1)
+            if device._searching:
+                await device._searching
+        assert device.values["onoff"] is False
+        assert len(searches) == 1
 
     run(steps)
 
@@ -644,16 +678,85 @@ def test_a_turn_on_that_meets_a_refused_key_says_so(air):
     run(steps)
 
 
-def test_on_and_off_wait_for_each_other(air):
-    unit = Set()
-    air(unit, woken_by=lambda: setattr(unit, "deaf", False))
+def test_a_tv_known_to_be_off_gets_the_packet_before_it_is_asked(air):
+    """Asking a dark one takes 8 s."""
+    unit, order = Set(), []
+    air(unit, woken_by=lambda: order.append("packet") or setattr(unit, "deaf", False))
 
     async def steps(device):
         unit.deaf = True
         await polls(device, 2)
-        turning_on = asyncio.create_task(device._write("onoff", True))
+        ask = device._ask
+        device._ask = lambda **kwargs: order.append("question") or ask(**kwargs)
+        await device._write("onoff", True)
+
+    run(steps)
+    assert order[:2] == ["packet", "question"]
+
+
+def test_a_lost_turn_off_is_an_error_while_the_tv_still_says_on(air):
+    unit = Set()
+    air(unit)
+
+    async def steps(device):
+        async def lose(*_args, **_kwargs):
+            raise TimeoutError("lost")
+
+        device._session.write = lose
+        with pytest.raises(RuntimeError) as failed:
+            await device._write("onoff", False)
+        assert str(failed.value) == text("error.av_no_answer", host="192.0.2.10")
+        assert device.values["onoff"] is True
+
+    run(steps)
+
+
+def test_a_write_in_standby_is_sent_once_and_a_handshake_is_kept_short(air):
+    from lib.av import tv as module
+    unit = Set()
+    air(unit)
+
+    async def steps(device):
+        assert device._session.handshake_timeout == module.HANDSHAKE_S
+        unit.standby()
+        await polls(device, 1)
+        unit.deaf = True
+        assert await device._switch_on_in_standby() is False
+
+    run(steps)
+    assert unit.sent(tv.SWITCH) == [{"value": True}]
+
+
+async def during_a_turn_on(device, unit, capability, value):
+    """A command given while the TV has its packet and is still dark."""
+    unit.deaf = True
+    await polls(device, 2)
+    turning_on = asyncio.create_task(device._write("onoff", True))
+    while not unit.packets:
         await asyncio.sleep(0)
-        await asyncio.gather(turning_on, device._write("onoff", False))
+    command = asyncio.create_task(device._write(capability, value))
+    await asyncio.sleep(0.05)
+    unit.deaf = False
+    await asyncio.gather(turning_on, command)
+
+
+def test_a_command_waits_for_a_turn_on_under_way(air):
+    unit = Set()
+    air(unit)
+
+    async def steps(device):
+        await during_a_turn_on(device, unit, "volume_set", 0.2)
+
+    run(steps)
+    assert unit.sent(tv.AUDIO) == [{"volume": 20}]
+
+
+def test_on_and_off_wait_for_each_other(air):
+    unit = Set()
+    air(unit)
+
+    async def steps(device):
+        await during_a_turn_on(device, unit, "onoff", False)
         assert device.values["onoff"] is False
 
     run(steps)

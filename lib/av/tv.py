@@ -236,11 +236,10 @@ class TvDevice(AvDevice):
             await asyncio.sleep(LOOK_AGAIN_S)
             if self._on:                # a poll saw it come on
                 break
+            if on is None and PORT_CHECK_AFTER_S < time.monotonic() - began < WAKE_S / 2:
+                # Ahead of the question: on a port that is gone that takes HANDSHAKE_S.
+                await self._follow_moved_port(within=PORT_CHECK_S)
             on, trouble = await self._look()
-            elapsed = time.monotonic() - began
-            if (on is None and PORT_CHECK_AFTER_S < elapsed < WAKE_S / 2
-                    and await self._follow_moved_port(within=PORT_CHECK_S)):
-                on, trouble = await self._look()
             if not on and time.monotonic() - began > WAKE_S - LOOK_AGAIN_S:
                 if trouble is not None:
                     self._on = None     # it answers, so it need not be off
@@ -275,11 +274,6 @@ class TvDevice(AvDevice):
         to = wol.targets(self._host, discovery.local_subnet()[0])
         sent = await asyncio.get_running_loop().run_in_executor(None, wol.send, macs, to)
         self.log(f"sent {sent} wake-up packets")
-
-    def _soon(self, work) -> None:
-        task = asyncio.create_task(work)
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
 
     async def _catch_up(self) -> None:
         """Everything else the TV shows, without making the turn-on wait for it."""

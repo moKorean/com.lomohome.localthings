@@ -15,6 +15,7 @@ import select
 import socket
 import threading
 import time
+from uuid import UUID
 
 from smartthings_local.protocol.coap import (
     ACCEPT,
@@ -111,11 +112,25 @@ def find(host: str, device_id: str | None = None, stop: threading.Event | None =
     only that one.
     """
     stop = stop or threading.Event()
-    with (_LOCKS.setdefault(host, threading.Lock()),
-          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock):
+    try:
+        host = socket.gethostbyname(host)
+    except OSError:
+        return []
+    lock = _LOCKS.setdefault(host, threading.Lock())
+    while not lock.acquire(timeout=0.5):
+        if stop.is_set():
+            return []
+    try:
+        return _search(host, device_id, stop, passes or PASSES)
+    finally:
+        lock.release()
+
+
+def _search(host, device_id, stop, passes) -> list[int]:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.setblocking(False)
         secret = secrets.token_bytes(6)
-        for ports, rate in passes or PASSES:
+        for ports, rate in passes:
             found = _ask(sock, secret, host, ports, rate, device_id, stop)
             if found or stop.is_set():
                 return found
@@ -168,9 +183,17 @@ def _appliance_at(host: str, port: int, device_id: str | None) -> list[int]:
     who = read_ocf_responder(host, port, timeout=REPLY_S, retries=2)
     if not any(kind.startswith(("oic.d.", "x.com.st.d.")) for kind in who.rt):
         return []
-    if device_id and who.di != device_id:
+    if device_id and not same_id(who.di, device_id):
         return []
-    return list(who.secure_ports)
+    return [port for port in who.secure_ports if port != MULTICAST_SECURE_PORT]
+
+
+def same_id(one, other) -> bool:
+    """Whether two OCF device ids are the same one, however they are written."""
+    try:
+        return UUID(str(one)) == UUID(str(other))
+    except ValueError:
+        return False
 
 
 # Failures that leave open whether the right port was asked at all.
@@ -179,7 +202,7 @@ _UNHEARD = frozenset({
     "error.probe_handshake_refused"})
 
 
-async def and_again(attempt, host: str, report):
+async def and_again(attempt, host: str, report, stop: threading.Event):
     """`attempt()`, and once more if it heard nothing and a search finds another port.
 
     Only for an address that somebody entered: one wrong number costs seconds, because
@@ -191,7 +214,7 @@ async def and_again(attempt, host: str, report):
         if failure.error_key not in _UNHEARD or not await asyncio.to_thread(is_up, host):
             raise
         report(stage="search")
-        ports = await asyncio.to_thread(_anywhere, host)
+        ports = await asyncio.to_thread(_anywhere, host, stop)
         if not ports:
             raise
     probe.SEARCHED[host] = ports
@@ -201,8 +224,8 @@ async def and_again(attempt, host: str, report):
         probe.SEARCHED.pop(host, None)
 
 
-def _anywhere(host: str) -> list[int]:
+def _anywhere(host: str, stop: threading.Event) -> list[int]:
     """Nothing if a usual port does answer: it was asked, and a wrong key is silence too."""
     speaking = [port for port in _speaking(host) if port != MULTICAST_SECURE_PORT]
     new = [port for port in speaking if port not in PROBE_PORT_RANGE]
-    return new or ([] if speaking else find(host))
+    return new or ([] if speaking else find(host, stop=stop))

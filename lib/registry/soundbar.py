@@ -110,7 +110,8 @@ def _media(pattern: str) -> tuple[Spec, ...]:
             capability=capability, href=skip, read=lambda _rep, _r: None,
             exists=lambda rep, _r: mode in (rep.get("supportedModes") or ()),
             ready=something_to_play,
-            write=lambda _value, _rep: (path(skip), {"modes": [mode]}), relative=True)
+            write=lambda _value, _rep: (path(skip), {"modes": [mode]}), relative=True,
+            also_moves=(playback, track, STATUS, MODE))
 
     def text(capability, field):
         def read(rep, resources):
@@ -124,7 +125,7 @@ def _media(pattern: str) -> tuple[Spec, ...]:
         Spec(capability="speaker_playing", href=playback, read=_playing,
              write=lambda value, _rep: (
                  path(playback), {"modes": ["play" if value else "pause"]}),
-             ready=something_to_play, also_moves=(STATUS, MODE)),
+             ready=something_to_play, also_moves=(track, STATUS, MODE)),
         command("speaker_prev", "previous"),
         command("speaker_next", "next"),
         text("speaker_track", "title"),

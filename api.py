@@ -363,7 +363,7 @@ async def read_resource(homey, **kwargs):
     if not out:
         return {"error": "; ".join(
             [f"no paired appliance at {wanted}" if wanted else "no devices", *failed])}
-    return out
+    return out | {f"error-{index}": error for index, error in enumerate(failed)}
 
 
 # What somebody is watching or listening to. A report says only whether it is known.

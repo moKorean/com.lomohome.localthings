@@ -87,6 +87,10 @@ _UNIT_FIELD_EXACT = (
 _TV_PRIVATE = ("title", "subtitle", "text", "thumbnailpath", "thumbnail")
 # A soundbar lists what was connected to it, often a phone named after its owner.
 _CONNECTION_ROW = ("name", "ip", "groupname")
+# What is playing, in resources whose fields have no prefix to tell them by.
+_MEDIA_MARKS = ("trackUri", "trackDescription", "episode")
+_MEDIA_ROW = ("title", "artist", "album", "station", "trackuri", "trackdescription",
+              "thumbnail", "description", "author", "season", "episode")
 
 # Matched anywhere in the field name: credentials and account data, where missing a
 # new spelling costs the user far more than hiding one field costs a report. A
@@ -194,9 +198,10 @@ def redact(value):
     """Deep copy of `value` with per-unit identifiers replaced."""
     if isinstance(value, dict):
         out = {}
-        row = "connectionType" in value
+        row = (_CONNECTION_ROW if "connectionType" in value else ()) + (
+            _MEDIA_ROW if any(mark in value for mark in _MEDIA_MARKS) else ())
         for key, item in value.items():
-            if _is_unit_field(key) or (row and str(key).lower() in _CONNECTION_ROW):
+            if _is_unit_field(key) or str(key).lower() in row:
                 out[key] = REDACTED if item not in (None, "", [], {}) else item
             elif str(key).rsplit(".", 1)[-1].lower() == "modelnum" and isinstance(item, str):
                 out[key] = _MODEL_NUM.sub(rf"\g<1>{REDACTED}", item)

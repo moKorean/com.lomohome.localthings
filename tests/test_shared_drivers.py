@@ -98,6 +98,8 @@ def test_one_driver_that_fails_does_not_hide_the_devices_of_the_others():
     found = asyncio.run(api.resources(homey))
     assert {"Fridge", "TV"} <= set(found)
     assert "not loaded" in found["error-0"]
+    read = asyncio.run(api.read_resource(homey, path="/oic/d"))
+    assert "Fridge" in read and "not loaded" in read["error-0"]
 
 
 def test_the_diagnostics_do_not_say_what_somebody_watches_or_hears():
