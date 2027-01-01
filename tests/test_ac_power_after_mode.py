@@ -74,6 +74,7 @@ def build(monkeypatch):
         device._language, device._owner_key = "en", None
         device._settling, device._rereads, device._previous = {}, {}, {}
         device._notified, device._tasks, device._last_notify_at = set(), set(), 0.0
+        device._door_timer, device._door_updates, device._door_task = None, {}, None
         device._session, unit.notify = unit, device._on_notification
         device.log = lambda *_: None
         device.shown = {"onoff": unit.powered == "On"}

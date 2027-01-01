@@ -12,6 +12,7 @@ and presence-gated: a given board carries one or the other, so only one binds.
 """
 
 from ..resources import is_stub_rep
+from . import fridge_doors
 from .base import Spec, as_float, as_int
 
 # --- helpers ---------------------------------------------------------------
@@ -498,6 +499,12 @@ OPERATIONAL = (
     Spec("localthings_remaining_minutes", HREF_OPERATIONAL, _remaining_minutes),
 )
 
+# Homey only offers numeric measure_/meter_ capabilities as tile indicators.
+# Keep the original capability (and its Flows/Insights) alongside this alias.
+LAUNDRY_REMAINING_INDICATOR = (
+    Spec("measure_remaining_minutes", HREF_OPERATIONAL, _remaining_minutes),
+)
+
 # --- cycle control -------------------------------------------------------
 # Starting, pausing and stopping a program, by writing the state field the four
 # readings above only read. Taken from the reference field for field: its
@@ -700,6 +707,8 @@ def _open_states(resources) -> list:
 
 def read_any_door_open(_rep, resources):
     """True when any door this appliance reports is open."""
+    if fridge_doors.matches(resources):
+        return fridge_doors.values(resources)["alarm_contact"]
     states = _open_states(resources)
     if not states:
         return None

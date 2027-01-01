@@ -41,7 +41,7 @@ from lib.const import (
     WRITE_SETTLE_S,
 )
 from lib.owner_key import OwnerKey
-from lib.registry import courses
+from lib.registry import courses, fridge_doors
 from lib.registry.base import ValueNotAdvertised
 from lib.registry.shared import is_door
 from lib.resources import read_serial
@@ -202,6 +202,10 @@ class ApplianceDevice(device.Device):
         # the loop's transient set can be garbage-collected mid-flight, which would
         # silently drop a pushed update.
         self._tasks: set = set()
+        self._door_timer = None
+        self._door_updates = {}
+        self._door_task = None
+        self._door_read_failed = False
 
         # Push state. Starts in poll mode; observe is entered only once enough
         # initial notifications have actually arrived.
@@ -248,13 +252,19 @@ class ApplianceDevice(device.Device):
         self._poll_task = asyncio.create_task(self._poll_loop())
 
     async def on_uninit(self) -> None:
+        self._door_updates = None  # Discard any GET result still in flight.
+        if self._door_timer is not None:
+            self._door_timer.cancel()
+            self._door_timer = None
         if self._poll_task is not None:
             self._poll_task.cancel()
         # A write still in flight can ask for a read after this, and a read would open
-        # the session again.
+        # the session again. A door read already holding the session finishes first: cut
+        # off while connecting, it would leave that connection open.
         self._session.retired = True
         for task in list(self._tasks):
-            task.cancel()
+            if task is not self._door_task:
+                task.cancel()
         await self._session.close()
 
     def _make_session(self, cert_pem, key_pem) -> Session:
@@ -327,6 +337,9 @@ class ApplianceDevice(device.Device):
         # them all; read one by one, a door left out would stay open in the cache.
         if self._owner_key is not None and "alarm_contact" in own:
             hrefs |= {href for href in self._resources if is_door(href)}
+        if fridge_doors.matches(self._resources):
+            hrefs.discard(fridge_doors.AGGREGATE)
+            hrefs.update(fridge_doors.SOURCES)
         return sorted(hrefs)
 
     async def _try_observe(self) -> None:
@@ -498,16 +511,86 @@ answers none is a different case, and the living-room air conditioner here
         if href in self._rereads:
             # Newer than a reading already on its way, so that one is taken again.
             self._reread_later(href, time.monotonic())
+        if href in fridge_doors.SOURCES and fridge_doors.matches(self._resources):
+            state = fridge_doors.open_state(rep)
+            if state is None or self._door_updates is None:
+                return
+            # Stage separately so a partial door update cannot leak into the cache.
+            self._door_updates[href] = state
+            if self._door_timer is not None:
+                self._door_timer.cancel()
+            self._door_timer = asyncio.get_running_loop().call_later(
+                fridge_doors.DEBOUNCE_S, self._flush_doors)
+            return
         if _replaces_on_notify(href):
             self._resources[href] = dict(rep)
         else:
             merged = self._resources.setdefault(href, {})
             merged.update(rep)
+        self._start_apply(href)
+
+    def _flush_doors(self) -> None:
+        self._door_timer = None
+        if self._door_task is None and self._door_updates:
+            self._door_task = self._track_task(self._publish_doors())
+
+    async def _publish_doors(self) -> None:
+        try:
+            if not self._door_updates or self._door_timer is not None:
+                return  # Shutdown or a new notification landed before the task ran.
+            updates, self._door_updates = self._door_updates, {}
+            both = updates.keys() == fridge_doors.SOURCES
+            if both and self._door_read_failed:
+                # That read reconnected, and a new session reports both doors again.
+                # Reading after each of those would go round for as long as it fails.
+                states, self._door_read_failed = updates, False
+            else:
+                states = await self._read_doors()
+                self._door_read_failed = states is None
+                if states is None and both:
+                    states = updates
+            if (self._door_updates is None or self._door_updates
+                    or not fridge_doors.matches(self._resources)):
+                return  # Stopped, superseded by newer push, or surface changed.
+            # With neither a read nor both notifications, a poll that came in
+            # meanwhile was held back and is shown now.
+            for href, state in (states or {}).items():
+                self._resources[href]["openState"] = state
+            await self._apply_href(fridge_doors.COOLER)
+        except Exception as exc:
+            self.log(f"applying door states failed: {exc}")
+        finally:
+            self._door_task = None
+            if self._door_timer is None and self._door_updates:
+                self._flush_doors()
+
+    async def _read_doors(self) -> dict | None:
+        """Both raw states as they are now, or None if this read did not give them.
+
+        Read even when both doors were heard from: a fridge opened and shut within the
+        quiet period sends four notifications, and with the last one lost the two that
+        are kept belong to different moments.
+        """
+        try:
+            states = fridge_doors.aggregate_states(await self._session.read_resource(
+                fridge_doors.AGGREGATE.strip("/").split("/")))
+        except Exception as exc:
+            self.log(f"door verification failed: {exc}")
+            return None
+        if states is None:
+            self.log("door verification GET did not return both raw states")
+        return states
+
+    def _track_task(self, coroutine):
         # A callback, not a coroutine the loop awaits — so the task is kept in a set
         # and discarded on completion rather than left unreferenced.
-        task = asyncio.create_task(self._apply_href(href))
+        task = asyncio.create_task(coroutine)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
+
+    def _start_apply(self, href: str) -> None:
+        self._track_task(self._apply_href(href))
 
     def _reread_later(self, href: str, due: float) -> None:
         """Read one resource again at `due`, or once it has settled if that is later.
@@ -1162,8 +1245,20 @@ answers none is a different case, and the living-room air conditioner here
         field or a stub rep must not overwrite a good value with a wrong one.
         `only_href` limits the work to one resource, for pushed updates.
         """
+        # One snapshot for the fridge contact and combined alarm, even if a
+        # setter yields. A scheduled poll must not bypass the pending debounce.
+        doors = fridge_doors.values(resources) if fridge_doors.matches(resources) else None
         for spec in self._registry.specs:
-            if only_href is not None and spec.href != only_href:
+            from_pair = doors is not None and spec.capability in fridge_doors.CAPABILITIES
+            if from_pair:
+                pending = getattr(self, "_door_updates", {})
+                door_task = getattr(self, "_door_task", None)
+                if (pending is None or pending
+                        or (door_task is not None and door_task is not asyncio.current_task())):
+                    continue
+                if only_href is not None and only_href not in fridge_doors.SOURCES:
+                    continue
+            elif only_href is not None and spec.href != only_href:
                 continue
             if spec.capability not in self.get_capabilities():
                 continue
@@ -1171,7 +1266,7 @@ answers none is a different case, and the living-room air conditioner here
             if not rep:
                 continue
             try:
-                value = spec.read(rep, resources)
+                value = doors[spec.capability] if from_pair else spec.read(rep, resources)
             except Exception as exc:
                 self.log(f"read {spec.capability} failed: {exc}")
                 continue

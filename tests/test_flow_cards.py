@@ -65,6 +65,7 @@ def test_every_capability_has_a_condition(capabilities):
         name for name, definition in capabilities.items()
         if f"{name[len('localthings_'):]}_is" not in conditions
         and name != "localthings_display_light"   # hand-written as `light_is_on`
+        and name != "measure_remaining_minutes"   # a tile alias; the original has one
     ]
     assert not missing, f"no condition card: {missing}"
 
