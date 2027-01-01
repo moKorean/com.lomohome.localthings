@@ -170,7 +170,9 @@ REMOTE_CONTROL = (
 # spellings that carry no suffix; everything else is caught by the `_OFF` rule
 # below.
 _ALARM_IDLE = {"none", ""}
-_ALARM_CLEARED = {"deleted", "cleared"}
+# `none` is how a Family Hub marks a slot that is not firing: it lists every alarm type
+# it knows by its plain name, with no `_OFF`, and that state is the only thing saying so.
+_ALARM_CLEARED = {"deleted", "cleared", "none"}
 
 # Samsung marks a slot's idle state by suffixing the family name with `_OFF`, and
 # this reader used to know only two of those spellings by hand. Measured against the
@@ -184,7 +186,10 @@ _ALARM_CLEARED = {"deleted", "cleared"}
 # What makes the suffix rule safe rather than a guess is the four dumps reporting a
 # bare `FilterAlarm` — same family, no suffix, a genuine alarm. The suffix is the
 # discriminator, not the family name.
-_ALARM_IDLE_SUFFIX = "_OFF"
+#
+# `_E000` is the same thing said as a number. System air conditioners fill the error
+# row with `DA_SAC_E_E000`, state Created, at all times, running or not: error zero.
+_ALARM_IDLE_SUFFIXES = ("_off", "_e000")
 
 # Not a fault, and not this capability's business: the third slot on the CAC boards
 # carries a `DA_SAC_M_*` code that tracks whether the unit is *running* — measured
@@ -199,7 +204,7 @@ def _is_idle_code(code: str) -> bool:
     lowered = code.strip().lower()
     return (
         lowered in _ALARM_IDLE
-        or lowered.endswith(_ALARM_IDLE_SUFFIX.lower())
+        or lowered.endswith(_ALARM_IDLE_SUFFIXES)
         or code.strip().startswith(_ALARM_NOT_FAULTS)
     )
 
@@ -225,6 +230,10 @@ def read_active_alarm(rep, _resources):
             continue
         if str(item.get("x.com.samsung.da.state", "")).strip().lower() in _ALARM_CLEARED:
             continue
+        # A row with no state at all that has never fired is dated all zeros.
+        if ("x.com.samsung.da.state" not in item and
+                str(item.get("x.com.samsung.da.triggeredTime", "")).startswith("0000-00-00")):
+            continue
         code = str(item.get("x.com.samsung.da.code", "")).strip()
         if code and not _is_idle_code(code) and code not in active:
             active.append(code)
@@ -238,14 +247,61 @@ ALARMS = (Spec("localthings_alarm_code", "/alarms/vs/0", read_active_alarm),)
 HREF_ENERGY = "/energy/consumption/vs/0"
 
 
-def read_power_watts(rep, _resources):
+# What some switched-off air conditioners report in place of a wattage.
+_NO_POWER_READING = 65278.0
+
+
+def read_power_watts(rep, resources):
     """Instantaneous draw, or None when the device is not reporting one.
 
     Negative values are a not-measuring sentinel, seen as -500 W on an idle
     induction cooktop; publishing them would put nonsense in energy history.
+
+    The unit is watts on every board but one: the MIM-H04 kit reports `1.034000` with
+    `KW`. That kit's indoor heads also go on serving their last wattage after they are
+    switched off. They are the only ones to report `capacity`, which is what tells them
+    from a board whose reading while off is genuine standby draw.
     """
     watts = as_float(rep.get("x.com.samsung.da.instantaneousPower"))
-    return None if watts is None or watts < 0 else watts
+    if watts == _NO_POWER_READING:
+        # None would leave the last running wattage on the tile.
+        return 0.0 if _switched_off(resources) else None
+    if watts is None or watts < 0:
+        return None
+    if "x.com.samsung.da.capacity" in rep and _switched_off(resources):
+        return 0.0
+    unit = str(rep.get("x.com.samsung.da.instantaneousPowerUnit") or "W")
+    return round(watts * 1000, 1) if unit.strip().lower() == "kw" else watts
+
+
+def _switched_off(resources) -> bool:
+    """Every power switch the unit has says off.
+
+    Every one, because a heat pump has a second for hot water (`/power/dhw/vs/0`) and
+    draws a kilowatt on it with the room side off.
+    """
+    off = []
+    for href, rep in (resources or {}).items():
+        if not href.startswith("/power/") or not isinstance(rep, dict):
+            continue
+        if "value" in rep:
+            off.append(rep["value"] is False)
+        elif "x.com.samsung.da.power" in rep:
+            off.append(str(rep["x.com.samsung.da.power"]).strip().lower() == "off")
+    return bool(off) and all(off)
+
+
+def _meters_power(rep, _resources) -> bool:
+    """Whether the appliance has a wattmeter behind `instantaneousPower`.
+
+    Every washer, dryer, dishwasher and microwave dump that carries the field reports
+    the literal `-500` in it, off, idle and running alike, so those appliances have no
+    meter. The reading was already withheld, but the capability stayed and a user saw a
+    washing machine that never drew any power (issue #3). A tile that can never fill is
+    a claim the app cannot keep, so it is not offered.
+    """
+    reported = as_float(rep.get("x.com.samsung.da.instantaneousPower"))
+    return reported is not None and reported != -500
 
 
 def _kwh(field: str):
@@ -265,7 +321,7 @@ ENERGY = (
     # never show a number, which reads as a broken app rather than as an appliance
     # without the sensor.
     Spec("measure_power", HREF_ENERGY, read_power_watts,
-         exists=lambda rep, _r: "x.com.samsung.da.instantaneousPower" in rep),
+         exists=_meters_power),
     Spec("meter_power", HREF_ENERGY, _kwh("x.com.samsung.da.cumulativePower")),
     # A second, independently varying running total that some boards report
     # alongside cumulativePower — the refrigerator gives 15496 against 884883, so
@@ -280,9 +336,19 @@ ENERGY = (
 
 # --- water ---------------------------------------------------------------
 
+def _read_water_litres(rep, _resources):
+    """Lifetime water, which the appliance counts in millilitres.
+
+    Published as it arrived and labelled litres until 2027-01-01, so a washer showed
+    36 million of them (issue #9). Nothing on the resource names a unit; the reference
+    settled it against the SmartThings app's own figure.
+    """
+    total = as_float(rep.get("x.com.samsung.da.cumulativeWater"))
+    return None if total is None else round(total / 1000, 1)
+
+
 WATER_METER = (
-    Spec("localthings_water_total", "/water/consumption/vs/0",
-         lambda rep, _r: as_float(rep.get("x.com.samsung.da.cumulativeWater"))),
+    Spec("localthings_water_total", "/water/consumption/vs/0", _read_water_litres),
 )
 
 

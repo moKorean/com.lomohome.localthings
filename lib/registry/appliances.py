@@ -18,7 +18,17 @@ don't-guess rule, so does this. Nothing that applies heat is writable.
 
 from ..resources import is_stub_rep
 from . import courses, ehs_cycle, shared
-from .base import Registry, Spec, ValueNotAdvertised, as_float, as_int
+from .base import (
+    FAHRENHEIT_STEP,
+    Registry,
+    Spec,
+    ValueNotAdvertised,
+    as_float,
+    as_int,
+    from_celsius,
+    is_fahrenheit,
+    to_celsius,
+)
 
 # --- the running cycle ----------------------------------------------------
 #
@@ -240,7 +250,8 @@ DISHWASHER = Registry(
              shared.write_flag(["dishwasher", "vs", "0"],
                                "x.com.samsung.da.sanitize")),
         Spec("localthings_heated_dry", HREF_DISHWASHER,
-             shared.text("x.com.samsung.da.heatedDry")),
+             shared.text("x.com.samsung.da.heatedDry"),
+             exists=lambda rep, _r: "x.com.samsung.da.heatedDry" in rep),
     ),
 )
 
@@ -283,6 +294,8 @@ def _in_ocf_range(rep: dict):
 
     A convertible cabinet parks 253 in the compartment it is not using — see
     _in_range below for the evidence that this is a marker and not an encoding.
+
+    In the appliance's own unit, because that is what `range` is in.
     """
     value = as_float(rep.get("temperature"))
     bounds = rep.get("range")
@@ -302,11 +315,11 @@ def _ocf_reading(rep, _resources):
     can read: a cabinet running as kimchi storage reports 2 °C against a freezer
     range of -23..-17, and 2 °C is genuinely its temperature.
     """
-    return as_float(rep.get("temperature"))
+    return to_celsius(as_float(rep.get("temperature")), rep.get("units"))
 
 
 def _ocf_setpoint(rep, _resources):
-    return _in_ocf_range(rep)
+    return to_celsius(_in_ocf_range(rep), rep.get("units"))
 
 
 def _ocf_active(rep, _resources) -> bool:
@@ -339,9 +352,16 @@ def _ocf_options(rep, _resources) -> dict:
     if not isinstance(bounds, (list, tuple)) or len(bounds) != 2:
         return {}
     low, high = as_float(bounds[0]), as_float(bounds[1])
+    return _setpoint_slider(low, high, rep.get("units"))
+
+
+def _setpoint_slider(low, high, unit) -> dict:
+    """Slider options for bounds the appliance gave in its own unit."""
     if low is None or high is None:
         return {}
-    return {"min": low, "max": high, "step": 1, "decimals": 0}
+    bounds = {"min": to_celsius(low, unit), "max": to_celsius(high, unit)}
+    step = FAHRENHEIT_STEP if is_fahrenheit(unit) else {"step": 1, "decimals": 0}
+    return bounds | step
 
 
 def _write_ocf_setpoint(compartment: str):
@@ -362,7 +382,7 @@ def _write_ocf_setpoint(compartment: str):
 
     def write(value, rep):
         try:
-            target = round(float(value))
+            target = round(from_celsius(value, rep.get("units")))
         except (TypeError, ValueError):
             return None
         bounds = rep.get("range")
@@ -389,7 +409,9 @@ def _fridge_item(rep, compartment: str) -> dict:
 def _fridge_temp(rep, compartment: str):
     """Current temperature from the vendor aggregate. See _ocf_reading on why this
     is reported even outside the compartment's setpoint bounds."""
-    return as_float(_fridge_item(rep, compartment).get("x.com.samsung.da.current"))
+    item = _fridge_item(rep, compartment)
+    return to_celsius(as_float(item.get("x.com.samsung.da.current")),
+                      item.get("x.com.samsung.da.unit"))
 
 
 def _in_range(item: dict):
@@ -425,7 +447,8 @@ def _compartment_active(compartment: str):
 
 def _fridge_setpoint(compartment: str):
     def read(rep, _resources):
-        return _in_range(_fridge_item(rep, compartment))
+        item = _fridge_item(rep, compartment)
+        return to_celsius(_in_range(item), item.get("x.com.samsung.da.unit"))
 
     return read
 
@@ -435,9 +458,7 @@ def _fridge_setpoint_options(compartment: str):
         item = _fridge_item(rep, compartment)
         low = as_float(item.get("x.com.samsung.da.minimum"))
         high = as_float(item.get("x.com.samsung.da.maximum"))
-        if low is None or high is None:
-            return {}
-        return {"min": low, "max": high, "step": 1, "decimals": 0}
+        return _setpoint_slider(low, high, item.get("x.com.samsung.da.unit"))
 
     return options
 
@@ -453,7 +474,7 @@ def _write_fridge_setpoint(compartment: str):
         low = as_float(item.get("x.com.samsung.da.minimum"))
         high = as_float(item.get("x.com.samsung.da.maximum"))
         try:
-            target = round(float(value))
+            target = round(from_celsius(value, item.get("x.com.samsung.da.unit")))
         except (TypeError, ValueError):
             return None
         if low is not None and high is not None and not low <= target <= high:

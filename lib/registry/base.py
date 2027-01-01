@@ -186,3 +186,38 @@ def first_item(rep: dict) -> dict:
         if isinstance(item, dict) and str(item.get("x.com.samsung.da.id")) == "0":
             return item
     return items[0] if isinstance(items[0], dict) else {}
+
+
+# --- temperature units ----------------------------------------------------
+#
+# Homey's `measure_temperature` and `target_temperature` are Celsius by
+# definition and it does the display conversion itself, so a board that reports
+# Fahrenheit has to be converted here rather than labelled. Publishing its 37 as
+# it stood is how a refrigerator at 37 °F showed 99 on a Homey set to Fahrenheit
+# (issue #7): 37 was taken for Celsius and converted a second time.
+#
+# The unit is the appliance's own statement, `units: "F"` on the OCF resources and
+# `unit: "Fahrenheit"` on the vendor ones. Nothing is inferred from the size of a
+# number — 37 is a plausible reading in either unit.
+
+
+def is_fahrenheit(unit) -> bool:
+    return str(unit or "").strip().lower().startswith("f")
+
+
+def to_celsius(value: float | None, unit) -> float | None:
+    """`value` in the appliance's unit, as Celsius."""
+    if value is None or not is_fahrenheit(unit):
+        return value
+    return round((value - 32) * 5 / 9, 1)
+
+
+def from_celsius(value, unit) -> float:
+    """A Celsius value from Homey, in the appliance's unit and unrounded."""
+    number = float(value)
+    return number * 9 / 5 + 32 if is_fahrenheit(unit) else number
+
+
+# A whole degree Fahrenheit is 0.56 °C, so half-degree slider steps are the widest
+# that still reach every one of them, from any starting point.
+FAHRENHEIT_STEP = {"step": 0.5, "decimals": 1}

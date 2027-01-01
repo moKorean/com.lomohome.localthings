@@ -13,6 +13,7 @@ invisible.
 
 import asyncio
 import contextlib
+import copy
 import time
 
 from homey import device
@@ -104,6 +105,12 @@ def _fold_write_into(cached: dict, body: dict) -> None:
             cached[key] = _fold_options(current, value)
         else:
             cached[key] = value
+
+
+def _changes_nothing(rep: dict, body: dict) -> bool:
+    folded = copy.deepcopy(rep)
+    _fold_write_into(folded, body)
+    return folded == rep
 
 
 def _fold_options(cached: list, written: list) -> list:
@@ -823,6 +830,12 @@ answers none is a different case, and the living-room air conditioner here
         # Removals last: a device briefly holding both sets is harmless, whereas a
         # device that has had everything removed and then fails to add is not.
         for capability in sorted(current - wanted):
+            # No washer meters its power, so its empty tile goes. Whether an oven or a
+            # range answers -500 only while idle is unmeasured, so a tile that has ever
+            # shown a number stays: removing it would break the Flows that use it.
+            if (capability == "measure_power"
+                    and self.get_capability_value(capability) is not None):
+                continue
             try:
                 await self.remove_capability(capability)
                 self.log(f"capability removed: {capability}")
@@ -1099,6 +1112,14 @@ answers none is a different case, and the living-room air conditioner here
             return
 
         path_segs, body = payload
+        # Snapping can turn a different number into the one it already holds: 3.0 °C and
+        # 2.8 °C are both 37 °F, so a nudge of a Fahrenheit refrigerator's slider asks
+        # for nothing, and is refused like any other no-op. Numbers only — a command
+        # written back unchanged is still a command.
+        if (current is not None and isinstance(value, (int, float))
+                and not isinstance(value, bool) and _changes_nothing(rep, body)):
+            await self.set_capability_value(capability, current)
+            return
         # Guard before sending: the notification for this write can arrive while
         # the device is still reporting the old value.
         self._settling["/" + "/".join(path_segs)] = time.monotonic() + WRITE_SETTLE_S

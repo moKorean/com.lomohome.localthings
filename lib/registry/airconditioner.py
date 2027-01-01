@@ -12,7 +12,18 @@ explicitly avoids.
 
 from ..resources import read_identity
 from . import shared
-from .base import Registry, Spec, ValueNotAdvertised, as_float, as_int, first_item
+from .base import (
+    FAHRENHEIT_STEP,
+    Registry,
+    Spec,
+    ValueNotAdvertised,
+    as_float,
+    as_int,
+    first_item,
+    from_celsius,
+    is_fahrenheit,
+    to_celsius,
+)
 
 HREF_POWER = "/power/vs/0"
 HREF_MODE = "/mode/vs/0"
@@ -307,7 +318,9 @@ def _has_outdoor_temp(rep, resources):
 
 
 def _read_target_temp(rep, _resources):
-    return as_float(first_item(rep).get("x.com.samsung.da.desired"))
+    item = first_item(rep)
+    return to_celsius(as_float(item.get("x.com.samsung.da.desired")),
+                      item.get("x.com.samsung.da.unit"))
 
 
 def _format_setpoint(value, item) -> str:
@@ -318,8 +331,11 @@ def _format_setpoint(value, item) -> str:
     and it then reports 28.5). Rounding to an integer here — as the reference does
     for this vendor channel — both loses half degrees and turns a genuine change
     into a no-op write, which the device refuses.
+
+    The increment is in the appliance's unit, so a Fahrenheit board's setpoint is
+    converted before it is snapped rather than after.
     """
-    number = float(value)
+    number = from_celsius(value, item.get("x.com.samsung.da.unit"))
     step = as_float(item.get("x.com.samsung.da.increment")) or 0.5
     if step > 0:
         number = round(number / step) * step
@@ -355,18 +371,23 @@ def _setpoint_options(rep, _resources) -> dict:
     minimum = as_float(item.get("x.com.samsung.da.minimum"))
     maximum = as_float(item.get("x.com.samsung.da.maximum"))
     step = as_float(item.get("x.com.samsung.da.increment"))
+    unit = item.get("x.com.samsung.da.unit")
     if minimum is not None:
-        options["min"] = minimum
+        options["min"] = to_celsius(minimum, unit)
     if maximum is not None:
-        options["max"] = maximum
-    if step:
+        options["max"] = to_celsius(maximum, unit)
+    if is_fahrenheit(unit):
+        options.update(FAHRENHEIT_STEP)
+    elif step:
         options["step"] = step
         options["decimals"] = 1 if step < 1 else 0
     return options
 
 
 def _read_current_temp(rep, _resources):
-    return as_float(first_item(rep).get("x.com.samsung.da.current"))
+    item = first_item(rep)
+    return to_celsius(as_float(item.get("x.com.samsung.da.current")),
+                      item.get("x.com.samsung.da.unit"))
 
 
 def _read_humidity(rep, _resources):
@@ -383,10 +404,6 @@ def _read_humidity(rep, _resources):
         value = as_float(rep["x.com.samsung.da.humidity"])
         return value or None
     return None
-
-
-def _read_power_watts(rep, _resources):
-    return as_float(rep.get("x.com.samsung.da.instantaneousPower"))
 
 
 def is_legacy_board(resources) -> bool:
@@ -707,7 +724,7 @@ REGISTRY = Registry(
              _read_absence_minutes),
         Spec("localthings_absence_monitoring", HREF_ABSENCE_MONITORING,
              shared.flag("status")),
-        Spec("measure_power", HREF_ENERGY, _read_power_watts),
+        Spec("measure_power", HREF_ENERGY, shared.read_power_watts),
         Spec("meter_power", HREF_ENERGY, _read_meter_kwh),
         Spec("localthings_air_purify", HREF_AIRPURIFY, _read_airpurify, _write_airpurify,
              exists=_has_airpurify),

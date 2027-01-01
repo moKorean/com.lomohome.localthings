@@ -407,7 +407,10 @@ class ApplianceDriver(driver.Driver):
             return bool(current) == bool(wanted)
         if isinstance(wanted, (int, float)):
             try:
-                return abs(float(current) - float(wanted)) < 0.01
+                # A Fahrenheit unit holds whole degrees, so the nearest it can come
+                # to the Celsius asked for is up to 0.28 away plus rounding. Still
+                # under the half degree that separates two settings on a Celsius one.
+                return abs(float(current) - float(wanted)) < 0.35
             except (TypeError, ValueError):
                 return False
         return str(current) == str(wanted)
