@@ -561,6 +561,7 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
         # destination port identically, so retrying all of them on the same source
         # port would report "no port answered" for a device that is simply waiting
         # to be approached from a 5-tuple it has no state for.
+        key_refused = False
         for source_attempt in range(len(DTLS_LOCAL_PORT_BASES)):
             report(stage="connect", port=port)
             try:
@@ -568,10 +569,11 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
             except Exception as exc:
                 last_error = exc
                 spoke = spoke or not isinstance(exc, _SILENCE)
+                key_refused = key_refused or refuses_owner_key(exc)
                 if not peer_holds_stale_session(exc):
                     break
         if (owner_key is not None and isinstance(last_error, TimeoutError)
-                and port not in answered):
+                and not key_refused and port not in answered):
             # A Family Hub ignores handshakes from the fixed source port and answers
             # one from any other (reference #679).
             try:
@@ -579,7 +581,7 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
             except Exception as exc:
                 last_error = exc
                 spoke = spoke or not isinstance(exc, _SILENCE)
-        if owner_key is not None and refuses_owner_key(last_error):
+        if owner_key is not None and (key_refused or refuses_owner_key(last_error)):
             refused = True
     report(stage="cause")
     if not tried:

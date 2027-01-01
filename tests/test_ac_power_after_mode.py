@@ -154,7 +154,7 @@ def test_a_late_reading_does_not_undo_a_newer_write(build):
     device = build(unit)
     take = unit.read_resource
 
-    async def slow(path):
+    async def slow(path, **_):
         taken = await take(path)
         if len(unit.read) == 1:
             await device._write("onoff", False)
@@ -239,7 +239,7 @@ def test_a_push_during_a_reading_is_newer_than_it(build):
     device = build(unit)
     take = unit.read_resource
 
-    async def slow(path):
+    async def slow(path, **_):
         taken = await take(path)
         if len(unit.read) == 1:
             unit.resources["/power/vs/0"] = {POWER: "On"}
@@ -283,7 +283,7 @@ def test_an_off_is_sent_if_something_happened_while_the_unit_was_asked(build, me
     device = build(unit)
     take = unit.read_resource
 
-    async def slow(path):
+    async def slow(path, **_):
         taken = await take(path)
         if len(unit.read) == 1:
             if meanwhile == "push":

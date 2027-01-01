@@ -351,12 +351,8 @@ The judgment is deliberately not made here. The initial notifications keep
         reaches a verdict before the evidence is in. That is what made a device with
         21 of 22 resources notifying get recorded as push-unavailable.
 
-        This used to add that the subscribes themselves take over four seconds
-        because "the library paces CON sends at 5/s". They do not: `subscribe()` is
-        fire-and-forget and the library's `pace()` has a single call site, inside the
-        Block2 loop for block index > 0. Twenty-seven subscribes leave in
-        microseconds — which is its own problem, since they arrive back-to-back at an
-        appliance with a minimum send interval, but it is not a delay here.
+        The subscribes themselves take about six seconds: since 0.1.32 at the latest the
+        library sends no more than five a second. It did not in 0.1.1.
         """
         now = time.monotonic()
         if self._observe_pending:
@@ -423,9 +419,8 @@ answers none is a different case, and the living-room air conditioner here
 
         The cost used to be described as "over five seconds of exclusive session time
         while polls queue behind it". That was wrong — `Session.subscribe` takes the
-        lock per href and the library does not pace subscribes at all, so nothing
-        queues for seconds. The waste is the requests and the registrations, not a
-        held lock.
+        lock per href, so nothing queues for seconds. The waste is the requests and the
+        registrations, not a held lock.
 
         So silence doubles the wait, up to the refresh interval. Any notification
         at all resets it, as does a rebuilt session.
@@ -609,13 +604,23 @@ answers none is a different case, and the living-room air conditioner here
         task.add_done_callback(self._tasks.discard)
 
     async def _reread(self, href: str) -> None:
+        tried = False
         try:
             while True:
                 due = max(self._rereads[href], self._settling.get(href, 0.0))
                 if (wait := due - time.monotonic()) > 0:
                     await asyncio.sleep(wait)
                     continue
-                rep = await self._session.read_resource(href.strip("/").split("/"))
+                # Briefly, and letting go in between: the user may be waiting to send
+                # something on the session this would otherwise hold for 10 s.
+                try:
+                    rep = await self._session.read_resource(
+                        href.strip("/").split("/"), first_wait=URGENT_WAIT_S)
+                except (ConnectionError, TimeoutError):
+                    if tried:
+                        raise
+                    tried = True
+                    continue
                 # Written or asked for again while this was being read: what came back
                 # may be from before, so look once more.
                 if max(self._rereads[href], self._settling.get(href, 0.0)) <= due:

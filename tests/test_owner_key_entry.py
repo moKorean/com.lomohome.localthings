@@ -173,6 +173,22 @@ def test_an_appliance_ignoring_the_fixed_source_port_gets_another(reach):
     assert probe.probe(HOST, "", "", KEY)["ephemeral_source_port"] is True
 
 
+@pytest.mark.parametrize("afterwards", [TimeoutError("x"), HandshakeRefusedError()])
+def test_a_refused_key_is_named_whatever_the_next_source_port_gets(reach, afterwards):
+    """A broken-off handshake is tried from other ports, which say less about the key."""
+    def handshake(_port, kwargs):
+        if kwargs["local_port"] != probe.local_source_port(HOST):
+            return afterwards
+        refused = SessionError()
+        refused.__cause__ = ConnectionError("DTLS backend failed")
+        return refused
+
+    reach(Appliance(handshake=handshake))
+    with pytest.raises(probe.ProbeFailure) as caught:
+        probe.probe(HOST, "", "", KEY)
+    assert caught.value.error_key == "error.owner_key_refused"
+
+
 @pytest.mark.parametrize("failure,key,attempts", [
     (SessionError(), "error.owner_key_refused", 2),
     (TimeoutError("x"), "error.owner_key_no_answer", 4),

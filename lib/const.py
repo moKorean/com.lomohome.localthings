@@ -148,9 +148,9 @@ OBSERVE_GRACE_S = 45.0
 # failing this test costs polling and never correctness.
 OBSERVE_SUCCESS_FRACTION = 0.8
 
-# Gap between OBSERVE registrations. The transport library's `subscribe()` is
-# fire-and-forget and unpaced — its `pace()` has a single call site, inside the
-# Block2 loop — so 27 registrations otherwise leave in microseconds.
+# Gap between OBSERVE registrations. Written for smartthings-local 0.1.1, whose
+# `subscribe()` was unpaced, so 27 registrations left in microseconds. 0.1.32 keeps them
+# 200 ms apart by itself.
 #
 # Added to fix "the registration burst loses the initial notifications each one
 # should answer with". Whether it does is still unproven, and the evidence once

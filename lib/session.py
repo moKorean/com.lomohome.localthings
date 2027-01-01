@@ -20,6 +20,10 @@ from .probe import local_source_port, peer_holds_stale_session
 from .resources import INFORMATION_HREF, parse_device0
 
 
+class _Answered(ConnectionError):
+    """A reply that is not the resource: the session is alive."""
+
+
 class Session:
     """One sustained DTLS-CoAP session to one appliance."""
 
@@ -113,13 +117,20 @@ class Session:
             local_source_port(self._host, attempt)
             for attempt in range(len(DTLS_LOCAL_PORT_BASES))]
         last_attempt = len(ports) - 1
+        refusal = None
         for attempt, local_port in enumerate(ports):
             try:
                 self._session = await self._run(build, local_port)
                 break
             except Exception as exc:
-                if attempt == last_attempt or not peer_holds_stale_session(exc):
+                refused = peer_holds_stale_session(exc)
+                if attempt == last_attempt or not refused:
+                    # The refusal says more than silence on the ports tried after it.
+                    # Not "from exc": its own cause is what it is recognised by.
+                    if refusal is not None and not refused:
+                        raise refusal  # noqa: B904
                     raise
+                refusal = refusal or exc
                 self._log(
                     f"handshake rejected from :{local_port} ({exc}); the appliance "
                     f"is still holding the previous session — retrying from a new "
@@ -154,10 +165,19 @@ class Session:
         async with self._lock:
             await self._close_unlocked()
 
-    async def _close_unlocked(self) -> None:
+    async def _close_unlocked(self, dead: bool = False) -> None:
+        """Close the session. `dead` is one that a request has just failed on.
+
+        The library first takes back every observation, five a second: 6 s for an air
+        conditioner, spent on a session that had stopped answering while the command
+        that found out waited. So a dead one is told only that it is over. The observers
+        it leaves cannot be mistaken for new ones, whose tokens are random.
+        """
         session, self._session = self._session, None
         if session is None:
             return
+        if dead and (forget := getattr(session, "_clear_observe_relations", None)):
+            forget()
         # close_notify matters: without it the appliance keeps an orphaned
         # association for 5-15 minutes and the next session's reads hang.
         try:
@@ -216,10 +236,10 @@ class Session:
                     self._known, self._missing = await self._run(
                         per_href.read_every, self._session)
                 except (ConnectionError, TimeoutError):
-                    await self._close_unlocked()
+                    await self._close_unlocked(dead=True)
                     raise
                 if not self._known:
-                    await self._close_unlocked()
+                    await self._close_unlocked(dead=True)
                     raise ConnectionError("too few of the listed resources answered")
             return dict(self._known)
 
@@ -251,10 +271,10 @@ class Session:
                     silent += isinstance(exc, TimeoutError)
                     if silent < 3:
                         continue
-                    await self._close_unlocked()
+                    await self._close_unlocked(dead=True)
                     raise
                 except ConnectionError:
-                    await self._close_unlocked()
+                    await self._close_unlocked(dead=True)
                     raise
             silent = 0
             self._missing.discard(href)
@@ -290,8 +310,10 @@ class Session:
                 await self._connect_unlocked()
                 try:
                     payload = await self._get_unlocked(path_segs, timeout=first_wait)
+                except _Answered:
+                    raise
                 except (ConnectionError, TimeoutError):
-                    await self._close_unlocked()
+                    await self._close_unlocked(dead=True)
                     raise
         decoded = cbor2.loads(payload)
         return decoded if isinstance(decoded, dict) else {"value": decoded}
@@ -303,7 +325,7 @@ class Session:
                 return await self._get_unlocked(path_segs, query)
             except (ConnectionError, TimeoutError) as exc:
                 self._log(f"GET /{'/'.join(path_segs)} failed ({exc}); reconnecting")
-                await self._close_unlocked()
+                await self._close_unlocked(dead=True)
                 await self._connect_unlocked()
                 return await self._get_unlocked(path_segs, query)
 
@@ -318,7 +340,7 @@ class Session:
 
         code, payload = await self._run(do_get)
         if code != 0x45 or not payload:
-            raise ConnectionError(
+            raise _Answered(
                 f"GET /{'/'.join(path_segs)} -> {code >> 5}.{code & 0x1F:02d}"
             )
         return payload
@@ -357,7 +379,7 @@ class Session:
                 code, payload = await self._run(post_with, session, first_wait)
             except (ConnectionError, TimeoutError) as exc:
                 self._log(f"POST /{'/'.join(path_segs)} failed ({exc}); reconnecting")
-                await self._close_unlocked()
+                await self._close_unlocked(dead=True)
                 await self._connect_unlocked()
                 code, payload = await self._run(
                     post_with, self._session, PROBE_GET_TIMEOUT_S)
