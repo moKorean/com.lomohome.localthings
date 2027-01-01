@@ -33,6 +33,7 @@ from lib.const import (
     SETTING_LEAF_CERT,
     SETTING_LEAF_KEY,
     STORE_EPHEMERAL_PORT,
+    STORE_FRAGMENTED,
     STORE_HOST,
     STORE_PORT,
     STORE_READ_MODE,
@@ -178,6 +179,8 @@ class ApplianceDevice(device.Device):
     _owner_key: OwnerKey | None = None
     _read_mode: str | None = None
     _ephemeral_port = False
+    # Set on one that connects only when messages are kept short. See `probe.probe`.
+    _fragmented = False
 
     async def on_init(self) -> None:
         store = self.get_store()
@@ -187,6 +190,7 @@ class ApplianceDevice(device.Device):
         self._owner_key = OwnerKey.from_store(store)
         self._read_mode = store.get(STORE_READ_MODE) or None
         self._ephemeral_port = bool(store.get(STORE_EPHEMERAL_PORT))
+        self._fragmented = bool(store.get(STORE_FRAGMENTED))
         self._failures = 0
         self._registry = None
         self._resources: dict = {}
@@ -274,6 +278,8 @@ class ApplianceDevice(device.Device):
             "read_mode": self._read_mode,
             "ephemeral_port": self._ephemeral_port,
         }
+        if self._fragmented:
+            extra["fragmented"] = True
         return Session(self._host, self._port, cert_pem, key_pem, log=self.log,
                        on_notification=self._on_notification, **extra)
 
@@ -354,6 +360,8 @@ The judgment is deliberately not made here. The initial notifications keep
         The subscribes themselves take about six seconds: since 0.1.32 at the latest the
         library sends no more than five a second. It did not in 0.1.1.
         """
+        if self._fragmented:
+            return      # a longer notification would never arrive, and end the session
         now = time.monotonic()
         if self._observe_pending:
             return
@@ -810,7 +818,7 @@ answers none is a different case, and the living-room air conditioner here
         """`probe.probe` at this device's own address, which needs its source port."""
         connected = self._session.connected
         try:
-            return await self._session.while_closed(probe.probe, *args)
+            return await self._session.while_closed(self.probe_call, *args)
         except Exception:
             # Nothing is pushed until it is open again, and the next poll can be five
             # minutes off.
@@ -818,6 +826,12 @@ answers none is a different case, and the living-room air conditioner here
                 with contextlib.suppress(Exception):
                     await self._session.connect()
             raise
+
+    def probe_call(self, *args, **keywords) -> dict:
+        """`probe.probe`, connecting the way this appliance is known to need. Blocking."""
+        if self._fragmented:
+            keywords["fragmented"] = True
+        return probe.probe(*args, **keywords)
 
     async def adopt_access(self, result: dict) -> None:
         """Take over how a probe had to connect and read, ahead of `move_to`.
@@ -964,7 +978,7 @@ answers none is a different case, and the living-room air conditioner here
         # The probe binds the source port this session is pinned to.
         await self._session.close()
         result = await loop.run_in_executor(
-            None, probe.probe, self._host, *credentials)
+            None, self.probe_call, self._host, *credentials)
         if self._identity_is_verifiable() and str(result["serial"]) != self._serial:
             self.log(f"{self._host} is a different appliance now; not following it")
             self._not_ours = (self._host, moved)
@@ -1002,7 +1016,7 @@ answers none is a different case, and the living-room air conditioner here
                 continue
             try:
                 result = await loop.run_in_executor(
-                    None, probe.probe, host, *credentials
+                    None, self.probe_call, host, *credentials
                 )
             except Exception:
                 continue

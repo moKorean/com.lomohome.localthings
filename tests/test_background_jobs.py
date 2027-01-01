@@ -54,13 +54,15 @@ class Probe:
 
     def __init__(self):
         self.gates, self.outcome, self.calls, self.active, self.most = {}, {}, [], 0, 0
+        self.patient = {}
 
     def hold(self, host):
         self.gates[host] = threading.Event()
         return self.gates[host]
 
-    def __call__(self, host, *credentials, report=lambda **_: None):
+    def __call__(self, host, *credentials, report=lambda **_: None, fragmented=False):
         self.calls.append(host)
+        self.patient[host] = fragmented is None
         self.active += 1
         self.most = max(self.most, self.active)
         report(stage="connect", port=49154)
@@ -235,6 +237,16 @@ def test_two_attempts_at_one_address_take_turns(driver, appliances):
     assert appliances.most == 1 and appliances.calls == [HOST, HOST]
 
 
+def test_an_address_somebody_typed_is_given_the_slower_way_too(driver, appliances):
+    async def run():
+        view = await _pairing(driver)
+        await view.until(await view.emit("probe", host=HOST))
+        await driver._identify("192.0.2.77", "cert", "key", "en")
+
+    asyncio.run(run())
+    assert appliances.patient == {HOST: True, "192.0.2.77": False}, "a search is not"
+
+
 # --- repair -----------------------------------------------------------------
 
 
@@ -252,6 +264,9 @@ class Device:
     async def check_now(self):
         await self.gate.wait()
         return {"port": 49154, "serial": SERIAL}
+
+    def probe_call(self, *args, **keywords):
+        return probe.probe(*args, **keywords)
 
     async def probe_here(self, host, cert, key, owner_key, report):
         self.stepped_aside = True
@@ -392,9 +407,10 @@ def test_every_stage_has_words_and_every_job_is_collected_by_number(path):
     text = path.read_text()
     source = (ROOT / "lib/probe.py").read_text() + (ROOT / "lib/appliance/driver.py").read_text()
     stages = set(re.findall(r'stage="(\w+)"', source))
-    assert {"ports", "connect", "read", "cause", "waiting", "checking"} == stages
-    if "pair" in str(path):
-        stages.discard("checking")      # only a repair searches through this job
+    assert {"ports", "connect", "read", "cause", "waiting", "checking",
+            "fragmented"} == stages
+    # Only a repair searches through this job, and only pairing tries the slower way.
+    stages.discard("checking" if path.parent.name == "pair" else "fragmented")
     for stage in stages:
         assert len(re.findall(rf"^ +stage_{stage}:", text, re.M)) == 2, stage
     assert text.count("'job_status'") == 1

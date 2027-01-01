@@ -13,7 +13,12 @@ import cbor2
 from smartthings_local.protocol.dtls_session import DtlsCoapSession
 
 from . import per_href
-from .const import DTLS_LOCAL_PORT_BASES, PER_HREF_FULL_EVERY, PROBE_GET_TIMEOUT_S
+from .const import (
+    DTLS_LOCAL_PORT_BASES,
+    FRAGMENTED_GET_TIMEOUT_S,
+    PER_HREF_FULL_EVERY,
+    PROBE_GET_TIMEOUT_S,
+)
 from .owner_key import OwnerKey, session_credentials
 from .per_href import BATCH_QUERY, READ_BATCH_QUERY, READ_PER_HREF
 from .probe import local_source_port, peer_holds_stale_session
@@ -33,7 +38,8 @@ class Session:
 
     def __init__(self, host: str, port: int, cert_pem: str, key_pem: str, log=print,
                  on_notification=None, owner_key: OwnerKey | None = None,
-                 read_mode: str | None = None, ephemeral_port: bool = False):
+                 read_mode: str | None = None, ephemeral_port: bool = False,
+                 fragmented: bool = False):
         self._host = host
         self._port = port
         self._cert_pem = cert_pem
@@ -41,6 +47,7 @@ class Session:
         self._owner_key = owner_key
         self._read_mode = read_mode
         self._ephemeral_port = ephemeral_port
+        self._fragmented = fragmented
         # Reading one resource at a time: what has been read, which of it matters to a
         # capability, and what changed while a round was under way.
         self._known: dict = {}
@@ -102,7 +109,8 @@ class Session:
             session = DtlsCoapSession(
                 self._host,
                 self._port,
-                **session_credentials(self._cert_pem, self._key_pem, self._owner_key),
+                **session_credentials(
+                    self._cert_pem, self._key_pem, self._owner_key, self._fragmented),
                 local_port=local_port,
                 on_notification=self._dispatch,
             )
@@ -356,8 +364,10 @@ class Session:
                 return await self._get_unlocked(path_segs, query)
 
     async def _get_unlocked(self, path_segs: list[str], query=(),
-                            timeout=PROBE_GET_TIMEOUT_S) -> bytes:
+                            timeout=None) -> bytes:
         session = self._session
+        if timeout is None:
+            timeout = FRAGMENTED_GET_TIMEOUT_S if self._fragmented else PROBE_GET_TIMEOUT_S
 
         def do_get():
             if query:

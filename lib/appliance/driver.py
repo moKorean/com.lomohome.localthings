@@ -21,6 +21,7 @@ from lib.const import (
     SETTING_LEAF_KEY,
     SETTING_PAIR_ENV,
     STORE_EPHEMERAL_PORT,
+    STORE_FRAGMENTED,
     STORE_HOST,
     STORE_PORT,
     STORE_READ_MODE,
@@ -602,12 +603,16 @@ class ApplianceDriver(driver.Driver):
         async with lock:
             yield
 
-    async def _probe(self, host: str, *credentials, report=None, device=None) -> dict:
+    async def _probe(self, host: str, *credentials, report=None, device=None,
+                     patient=False) -> dict:
         """`probe.probe`, one at a time per address.
 
         A view that was closed leaves its attempt running, and a second one to the same
         appliance would share its fixed source port and fail for that reason. So would
         one to the address `device` is connected to, unless its session steps aside.
+
+        `patient` is for one address somebody typed: a timeout is then followed by the
+        slower way of connecting that some appliances need.
         """
         async with self._turn(host, report):
             if device is not None and host == (device.get_store() or {}).get(STORE_HOST):
@@ -615,8 +620,14 @@ class ApplianceDriver(driver.Driver):
                 return await device.probe_here(
                     host, *credentials[:2], owner_key, report or (lambda **_: None))
             keywords = {} if report is None else {"report": report}
+            if device is not None:
+                call = device.probe_call
+            else:
+                call = probe.probe
+                if patient:
+                    keywords["fragmented"] = None
             return await self._run(functools.partial(
-                probe.probe, host, *credentials, **keywords))
+                call, host, *credentials, **keywords))
 
     async def _on_owner_identity(self, data=None, **_) -> dict:
         """The owner identity an appliance reports, to fill the field with."""
@@ -903,6 +914,7 @@ class ApplianceDriver(driver.Driver):
                 STORE_HOST: host,
                 STORE_PORT: result["port"],
                 STORE_SERIAL: result["serial"],
+                **({STORE_FRAGMENTED: True} if result.get("fragmented") else {}),
                 **({} if owner_key is None else {
                     **owner_key.to_store(),
                     STORE_READ_MODE: result["read_mode"],
@@ -1196,7 +1208,8 @@ class ApplianceDriver(driver.Driver):
     async def _pair_with_certificate(self, host, cert_pem, key_pem, language,
                                      report) -> dict:
         try:
-            result = await self._probe(host, cert_pem, key_pem, report=report)
+            result = await self._probe(
+                host, cert_pem, key_pem, report=report, patient=True)
         except probe.ProbeFailure as failure:
             if failure.error_key != probe.OWNER_KEY_REQUIRED:
                 raise

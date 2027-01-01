@@ -36,6 +36,8 @@ STORE_OWNER_IDENTITY = "owner_identity"
 STORE_OWNER_KEY = "owner_key"
 STORE_READ_MODE = "read_mode"
 STORE_EPHEMERAL_PORT = "ephemeral_source_port"
+# The appliance connects only when DTLS messages are kept short. See lib/probe.py.
+STORE_FRAGMENTED = "fragmented"
 
 # The DTLS/CoAP local API binds somewhere in this ephemeral range; which port
 # depends on firmware. Newer builds answer on 49154/49155, but older ones have
@@ -80,6 +82,13 @@ LIVENESS_PROBE_TIMEOUT_S = 1.5
 # Deadline for the blockwise /device/0 GET. The slowest device observed returns
 # a full dump in ~8s, so 10s leaves headroom without stalling pairing.
 PROBE_GET_TIMEOUT_S = 10.0
+# The same with short messages, where the state arrives in several times the blocks.
+FRAGMENTED_GET_TIMEOUT_S = 3 * PROBE_GET_TIMEOUT_S
+
+# The longest DTLS message such an appliance is asked to send, and how long it is given
+# to come back to the Wi-Fi after an ordinary handshake drove it off (reference #504).
+FRAGMENT_LENGTH = 1024
+FRAGMENTED_SETTLE_S = 15.0
 
 # Bases for the local (client-side) DTLS source port, distinct from the
 # destination probe ports above. Binding the same source port on every
