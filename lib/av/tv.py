@@ -12,15 +12,13 @@ import time
 
 from lib import discovery, i18n
 from lib.av import wol
-from lib.av.device import ANSWER_S, SETTLE_S, AvDevice
+from lib.av.device import ANSWER_S, HANDSHAKE_S, SETTLE_S, AvDevice
 from lib.av.driver import AvDriver
 from lib.const import STORE_KNOWN_APPS, STORE_WAKE_MACS
 from lib.registry import tv
 from lib.registry.av import path
 from lib.session import Answered, Session, WriteRefused
 
-# How long a connection may take. One that worked took up to 3.5 s on a TV coming on.
-HANDSHAKE_S = 5.0
 # How long a turn-on is followed. TVs answered after 4 to 18 s. The last question is
 # asked before this is up, and can take HANDSHAKE_S and ANSWER_S: 33 s in all. Only when
 # something else there answers a handshake and then goes silent is it up to 8 s more.

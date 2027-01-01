@@ -384,6 +384,7 @@ def test_a_bar_back_on_another_port_is_followed(av, monkeypatch):
         moved_to(appliance, device, 40123, monkeypatch)
         assert await device._follow_moved_port() is True
         assert device.store["port"] == 40123
+        assert appliance.waits[-1] == (40123, 5.0), "a command can be waiting for it"
         await device._poll_once()
 
     run(av, appliance, steps)
@@ -562,6 +563,8 @@ def trying(av, monkeypatch):
         def handshake(port, _kwargs):
             if port != 41000:
                 return None
+            # Both have the same source port.
+            assert appliance.open == 0, "the bar's own connection is still open"
             begun.set()
             go.wait(5)
             return answer()
@@ -620,6 +623,42 @@ def test_a_port_is_not_kept_before_it_has_proved_right(av, trying):
     run(av, appliance, steps)
 
 
+def test_a_poll_does_not_connect_while_a_port_is_tried(av, trying):
+    appliance = unit()
+
+    async def steps(device):
+        await device._session.connect()
+        following, begun, go = trying(appliance, device, lambda: TimeoutError("x"))
+        await asyncio.to_thread(begun.wait, 5)
+        built = len(appliance.built)
+        poll = asyncio.create_task(device._poll_once())
+        await asyncio.sleep(0.05)
+        assert len(appliance.built) == built
+        go.set()
+        await asyncio.gather(following, poll)
+        assert len(appliance.built) == built + 1
+
+    run(av, appliance, steps)
+
+
+def test_a_bar_removed_while_a_port_is_tried_leaves_no_connection(av, trying):
+    appliance = unit()
+
+    async def steps(device):
+        following, begun, go = trying(appliance, device)
+        await asyncio.to_thread(begun.wait, 5)
+        following.cancel()
+        removing = asyncio.create_task(device.on_uninit())
+        await asyncio.sleep(0.02)
+        go.set()
+        await asyncio.gather(following, removing, return_exceptions=True)
+        await asyncio.sleep(0.05)
+        assert appliance.built[-1][0] == 41000 and appliance.open == 0
+        assert device.store["port"] != 41000
+
+    run(av, appliance, steps)
+
+
 def test_a_command_waits_for_a_port_being_tried(av, trying):
     appliance = unit()
 
@@ -662,8 +701,10 @@ def test_a_caller_in_a_hurry_does_not_try_every_port(av, monkeypatch):
         appliance.handshake = handshake
         assert await device._follow_moved_port(within=0.05) is False
         assert tried == [41000]
+        assert await device._follow_moved_port(within=0.05) is False
+        assert tried == [41000, 41001], "the same one came first again"
         assert await device._follow_moved_port() is False
-        assert tried == [41000, 41000, 41001]
+        assert tried == [41000, 41001, 41000, 41001]
 
     run(av, appliance, steps)
 

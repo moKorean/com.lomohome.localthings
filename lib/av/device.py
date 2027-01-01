@@ -28,6 +28,9 @@ from lib.session import Answered, Session, WriteRefused
 SETTLE_S = 6.0
 # How long one question may take that only asks whether the device is there.
 ANSWER_S = 3.0
+# How long a connection may take while something waits for it. One that worked took up to
+# 3.5 s, on a TV coming on.
+HANDSHAKE_S = 5.0
 # A search for a lost port is sent thousands of datagrams, so each that finds nothing
 # doubles the wait for the next. After a power cycle the network is back before the
 # service is, and that has this long to come up (reference `port_search.py`).
@@ -41,6 +44,7 @@ class AvDevice(ApplianceDevice):
     _search_after = 0.0
     _gone_since: float | None = None
     _searching: asyncio.Task | None = None
+    _wrong: frozenset = frozenset()     # ports that were tried and were not it
 
     async def on_init(self) -> None:
         self._stop_search = threading.Event()
@@ -102,7 +106,7 @@ class AvDevice(ApplianceDevice):
         """Also for Repair, which has to have the last word: it waits for a port that is
         being tried, and whoever finds one after it does not use it."""
         async with self._moving:
-            self._not_ours = None
+            self._not_ours, self._wrong = None, frozenset()
             await super().move_to(host, port)
 
     async def _try_ports(self, host: str, before: int, ports: list[int],
@@ -110,7 +114,8 @@ class AvDevice(ApplianceDevice):
         """Move to the one of `ports` that takes the key and is this device, if any.
 
         Each is asked over a connection of its own. The device keeps the port it has, in
-        the store too, until another one has proved right. None is begun after `until`.
+        the store too, until another one has proved right. None but the first is begun
+        after `until`, so the next time starts with those that were left out.
         """
         async with self._moving:
             if (host, before) != (self._host, self._port):
@@ -121,12 +126,14 @@ class AvDevice(ApplianceDevice):
             right, refused = None, 0
             # The source port is the same, so the two cannot be open at once.
             async with self._session.closed():
-                for port in ports:
-                    if port != ports[0] and until is not None and time.monotonic() > until:
+                for index, port in enumerate(sorted(ports, key=self._wrong.__contains__)):
+                    if index and until is not None and time.monotonic() > until:
                         break
-                    trial = self._make_session(*credentials[:2], port=port)
                     try:
-                        who = await trial.read_resource(path(OIC_D), first_wait=ANSWER_S)
+                        # Not cancelled with the poll when the device is removed: a
+                        # handshake goes on in its thread, and has to be closed after.
+                        who = await asyncio.shield(
+                            self._who_is_at(self._make_session(*credentials[:2], port=port)))
                         if search.same_id(who.get("di"), self._serial):
                             right = port
                             break
@@ -134,15 +141,23 @@ class AvDevice(ApplianceDevice):
                     except Exception as exc:
                         refused += probe.refuses_owner_key(exc)
                         self.log(f"{host}:{port} did not answer: {exc}")
-                    finally:
-                        await trial.close()
+                    self._wrong |= {port}
             if right is not None:
+                self._wrong = frozenset()
                 await super().move_to(host, right)
                 self.log(f"{host} now answers on {right} instead of {before}")
                 return True
             if refused == len(ports):   # one that was silent may just be starting up
                 self._not_ours = (host, ports)
             return False
+
+    @staticmethod
+    async def _who_is_at(trial: Session) -> dict:
+        trial.handshake_timeout = HANDSHAKE_S
+        try:
+            return await trial.read_resource(path(OIC_D), first_wait=ANSWER_S)
+        finally:
+            await trial.close()
 
     async def _search_is_due(self) -> bool:
         """Whether something is at the address, the port is closed there, and the last

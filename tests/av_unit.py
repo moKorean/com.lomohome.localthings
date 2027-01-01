@@ -50,6 +50,7 @@ class Unit(Appliance):
                           "/oic/p": {"mnmo": MODEL, "pi": "x"}},
                          device0="missing", **kwargs)
         self.posts, self.stubborn, self.refuses, self.deaf = [], set(), {}, False
+        self.waits = []             # (port, how long its handshake may take)
         self.subscribed = []        # which nothing here may ever do
 
     def answer(self, href, query):
@@ -60,7 +61,7 @@ class Unit(Appliance):
     def __call__(self, host, port, **kwargs):
         library = super().__call__(host, port, **kwargs)
         connect = library.connect
-        library.connect = lambda timeout=None: connect()
+        library.connect = lambda timeout=None: (self.waits.append((port, timeout)), connect())
 
         def post(path, payload, timeout=None, **_):
             href, body = "/" + "/".join(path), cbor2.loads(payload)
