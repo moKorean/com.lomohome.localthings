@@ -128,7 +128,7 @@ def washer(monkeypatch):
     def build(answers=(), resources=WASHER):
         device = object.__new__(type("Device", (module.ApplianceDevice,), {}))
         device._registry, device._resources = appliances.WASHER, json.loads(json.dumps(resources))
-        device._language, device._settling, device.shown = "en", {}, {}
+        device._language, device._settling, device._rereads, device.shown = "en", {}, {}, {}
         device._session = _Session(answers)
         device.log = lambda *_: None
 

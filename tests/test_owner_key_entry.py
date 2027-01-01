@@ -507,6 +507,7 @@ def test_the_contact_closes_whichever_door_resource_says_so_last(modules, store,
     async def run():
         device.get_capabilities = lambda: ["alarm_contact", "localthings_cooler_door_open"]
         device._previous, device._settling, device._tasks = {}, {}, set()
+        device._rereads = {}
         device._notified, device._resources = set(), dict(FRIDGE)
         device._registry = registry.resolve(FRIDGE)
         device.set_capability_value, device.get_capability_value = show, shown.get

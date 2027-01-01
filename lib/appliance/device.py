@@ -250,7 +250,9 @@ class ApplianceDevice(device.Device):
     async def on_uninit(self) -> None:
         if self._poll_task is not None:
             self._poll_task.cancel()
-        # One of these may be waiting to read, which would open the session again.
+        # A write still in flight can ask for a read after this, and a read would open
+        # the session again.
+        self._session.retired = True
         for task in list(self._tasks):
             task.cancel()
         await self._session.close()
@@ -493,6 +495,9 @@ answers none is a different case, and the living-room air conditioner here
             if {**cached, **rep} != cached:
                 self._reread_later(href, deadline)
             return
+        if href in self._rereads:
+            # Newer than a reading already on its way, so that one is taken again.
+            self._reread_later(href, time.monotonic())
         if _replaces_on_notify(href):
             self._resources[href] = dict(rep)
         else:
@@ -1348,6 +1353,23 @@ answers none is a different case, and the living-room air conditioner here
             return current
         return None
 
+    async def _holds_after_all(self, spec, value, body) -> bool:
+        """Whether a repeated request was refused because it was already met.
+
+        A unit still reporting the value from before the first request gets the request
+        twice, and refuses the second. Looked at once it has had time to settle.
+        """
+        await asyncio.sleep(CONFIRM_WAIT_S)
+        try:
+            rep = await self._session.read_resource(spec.href.strip("/").split("/"))
+        except Exception as exc:
+            self.log(f"reading {spec.href} after a refusal failed: {exc}")
+            return False
+        if rep:
+            self._resources[spec.href] = rep
+            await self._apply_href(spec.href)
+        return self._held(spec, value, rep, body) is not None
+
     async def _write(self, capability: str, value) -> None:
         # Pass the resources: a capability declared in both an OCF and a vendor
         # form must resolve to the one this appliance actually reports, or the
@@ -1396,7 +1418,11 @@ answers none is a different case, and the living-room air conditioner here
         # once wrong about an air conditioner's power for three minutes, in which every
         # request to switch it off ended here as a success and none was sent.
         path_segs, body = payload
-        if spec.confirm or self._held(spec, value, rep, body) is not None:
+        # Due to be read again means it may be changing by itself right now, and a
+        # reading from before the change would be believed.
+        moving = spec.href in self._rereads
+        repeat = self._held(spec, value, rep, body) is not None
+        if spec.confirm or repeat:
             try:
                 rep = await self._session.read_resource(spec.href.strip("/").split("/"))
                 if rep:
@@ -1405,8 +1431,9 @@ answers none is a different case, and the living-room air conditioner here
                 self.log(f"reading {spec.href} before the write failed: {exc}")
                 rep = {}
             held = self._held(spec, value, rep, body)
-            if held is not None:
+            if held is not None and not moving:
                 await self.set_capability_value(capability, held)
+                await self._apply_href(spec.href)
                 return
 
         # Guard before sending: the notification for this write can arrive while
@@ -1416,6 +1443,8 @@ answers none is a different case, and the living-room air conditioner here
         response = await self._session.write(path_segs, body)
         if not Session.write_accepted(response):
             self.log(f"write {capability} refused, device said: {response}")
+            if repeat and await self._holds_after_all(spec, value, body):
+                return
             raise RuntimeError(i18n.translate(
                 "error.write_rejected", self._language,
                 capability=self._label(capability), value=value))

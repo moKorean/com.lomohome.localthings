@@ -65,6 +65,7 @@ def build(monkeypatch):
     monkeypatch.setitem(sys.modules, "homey.device", runtime)
     module = importlib.import_module("lib.appliance.device")
     monkeypatch.setattr(module, "WRITE_SETTLE_S", SETTLE_S)
+    monkeypatch.setattr(module, "CONFIRM_WAIT_S", 0)
 
     def make(unit):
         device = object.__new__(type("Device", (module.ApplianceDevice,), {}))
@@ -191,3 +192,82 @@ def test_a_changed_value_costs_no_extra_read(build):
     device = build(unit)
     asyncio.run(device._write("onoff", True))
     assert unit.read == []
+
+
+def test_an_off_is_sent_while_the_unit_is_still_coming_on(build):
+    """The mode was taken and the power still reads Off: that reading is not believed."""
+    unit = _AirConditioner(power="Off")
+    device = build(unit)
+
+    async def run():
+        await device._write("localthings_ac_mode", "Fan")
+        unit.resources["/power/vs/0"] = {POWER: "Off"}
+        await device._write("onoff", False)
+
+    asyncio.run(run())
+    assert unit.switched() == ["Off"]
+
+
+def _refusing(unit, then):
+    async def refuse(path, body):
+        unit.written.append(("/" + "/".join(path), body))
+        unit.resources["/power/vs/0"] = {POWER: then}
+        return {"controlResponse": {"result": False}}
+
+    unit.write = refuse
+
+
+@pytest.mark.parametrize("ends", ["Off", "On"])
+def test_a_repeat_refused_by_a_slow_unit_fails_only_if_it_is_not_met(build, ends):
+    unit = _AirConditioner(power="On")
+    device = build(unit)
+    device._resources["/power/vs/0"] = {POWER: "Off"}
+    _refusing(unit, ends)
+    if ends == "Off":
+        asyncio.run(device._write("onoff", False))
+    else:
+        with pytest.raises(RuntimeError):
+            asyncio.run(device._write("onoff", False))
+    assert device.shown["onoff"] is (ends == "On")
+
+
+def test_a_push_during_a_reading_is_newer_than_it(build):
+    unit = _AirConditioner(power="Off")
+    device = build(unit)
+    take = unit.read_resource
+
+    async def slow(path):
+        taken = await take(path)
+        if len(unit.read) == 1:
+            unit.resources["/power/vs/0"] = {POWER: "On"}
+            unit.notify("/power/vs/0", {POWER: "On"})
+        return taken
+
+    unit.read_resource = slow
+
+    async def run():
+        device._reread_later("/power/vs/0", 0)
+        await asyncio.wait_for(_quiet(device), 2)
+
+    asyncio.run(run())
+    assert device.shown["onoff"] is True
+
+
+def test_nothing_is_read_once_the_device_is_gone(build):
+    unit = _AirConditioner(power="Off")
+    device = build(unit)
+    device._poll_task = None
+
+    async def close():
+        pass
+
+    unit.close = close
+
+    async def run():
+        await device._write("localthings_ac_mode", "Fan")
+        await device.on_uninit()
+        await asyncio.sleep(SETTLE_S * 2)
+
+    asyncio.run(run())
+    assert unit.read == []
+    assert unit.retired is True
