@@ -618,14 +618,12 @@ class ApplianceDriver(driver.Driver):
             if device is not None and host == (device.get_store() or {}).get(STORE_HOST):
                 owner_key = credentials[2] if len(credentials) > 2 else None
                 return await device.probe_here(
-                    host, *credentials[:2], owner_key, report or (lambda **_: None))
+                    host, *credentials[:2], owner_key, report or (lambda **_: None),
+                    **({"fragmented": None} if patient else {}))
             keywords = {} if report is None else {"report": report}
-            if device is not None:
-                call = device.probe_call
-            else:
-                call = probe.probe
-                if patient:
-                    keywords["fragmented"] = None
+            if patient:
+                keywords["fragmented"] = None
+            call = probe.probe if device is None else device.probe_call
             return await self._run(functools.partial(
                 call, host, *credentials, **keywords))
 
@@ -657,7 +655,9 @@ class ApplianceDriver(driver.Driver):
         # A failure must not block pairing, so it falls back to no prefix and the
         # view asks for a whole address.
         try:
-            subnet, _own = discovery.local_subnet()
+            subnet, own = discovery.local_subnet()
+            if not own:
+                subnet = ""     # a guess, and this one would be put in front of the user
         except Exception as exc:
             self.log(f"subnet detection failed: {exc}")
             subnet = ""
@@ -1129,7 +1129,7 @@ class ApplianceDriver(driver.Driver):
         confirm = self._latest_repair(device, language)
         try:
             result = await self._probe(
-                host, *credentials, report=report, device=device)
+                host, *credentials, report=report, device=device, patient=True)
         except probe.ProbeFailure as failure:
             # A new reason rather than 'unreachable': the view's own text for that one
             # says to check the address, which is wrong advice for a refused

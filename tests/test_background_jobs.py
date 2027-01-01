@@ -268,7 +268,7 @@ class Device:
     def probe_call(self, *args, **keywords):
         return probe.probe(*args, **keywords)
 
-    async def probe_here(self, host, cert, key, owner_key, report):
+    async def probe_here(self, host, cert, key, owner_key, report, **_):
         self.stepped_aside = True
         return await asyncio.to_thread(probe.probe, host, cert, key, report=report)
 
@@ -409,8 +409,8 @@ def test_every_stage_has_words_and_every_job_is_collected_by_number(path):
     stages = set(re.findall(r'stage="(\w+)"', source))
     assert {"ports", "connect", "read", "cause", "waiting", "checking",
             "fragmented"} == stages
-    # Only a repair searches through this job, and only pairing tries the slower way.
-    stages.discard("checking" if path.parent.name == "pair" else "fragmented")
+    if path.parent.name == "pair":
+        stages.discard("checking")      # only a repair searches through this job
     for stage in stages:
         assert len(re.findall(rf"^ +stage_{stage}:", text, re.M)) == 2, stage
     assert text.count("'job_status'") == 1

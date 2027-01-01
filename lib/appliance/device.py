@@ -14,6 +14,7 @@ invisible.
 import asyncio
 import contextlib
 import copy
+import functools
 import time
 
 from homey import device
@@ -182,7 +183,8 @@ class ApplianceDevice(device.Device):
     # Set on one that connects only when messages are kept short. See `probe.probe`.
     _fragmented = False
 
-    async def on_init(self) -> None:
+    def _read_store(self) -> None:
+        """Where this appliance is and how it has to be reached."""
         store = self.get_store()
         self._host = store.get(STORE_HOST)
         self._port = int(store.get(STORE_PORT))
@@ -191,6 +193,9 @@ class ApplianceDevice(device.Device):
         self._read_mode = store.get(STORE_READ_MODE) or None
         self._ephemeral_port = bool(store.get(STORE_EPHEMERAL_PORT))
         self._fragmented = bool(store.get(STORE_FRAGMENTED))
+
+    async def on_init(self) -> None:
+        self._read_store()
         self._failures = 0
         self._registry = None
         self._resources: dict = {}
@@ -814,11 +819,12 @@ answers none is a different case, and the living-room air conditioner here
         self._observe_silent_rounds = 0
         await self._sync_settings()
 
-    async def probe_here(self, *args) -> dict:
+    async def probe_here(self, *args, **keywords) -> dict:
         """`probe.probe` at this device's own address, which needs its source port."""
         connected = self._session.connected
         try:
-            return await self._session.while_closed(self.probe_call, *args)
+            return await self._session.while_closed(
+                functools.partial(self.probe_call, *args, **keywords))
         except Exception:
             # Nothing is pushed until it is open again, and the next poll can be five
             # minutes off.
@@ -828,21 +834,29 @@ answers none is a different case, and the living-room air conditioner here
             raise
 
     def probe_call(self, *args, **keywords) -> dict:
-        """`probe.probe`, connecting the way this appliance is known to need. Blocking."""
+        """`probe.probe`, connecting the way this appliance is known to need. Blocking.
+
+        Unless the caller says to find out again, with `fragmented=None`.
+        """
         if self._fragmented:
-            keywords["fragmented"] = True
+            keywords.setdefault("fragmented", True)
         return probe.probe(*args, **keywords)
 
     async def adopt_access(self, result: dict) -> None:
         """Take over how a probe had to connect and read, ahead of `move_to`.
 
-        Nothing to take over on an appliance that uses the certificate.
+        With the certificate that is only whether messages had to be kept short.
         """
         if self._owner_key is None:
-            return
-        access = self._access(result)
-        self._read_mode = access[STORE_READ_MODE]
-        self._ephemeral_port = access[STORE_EPHEMERAL_PORT]
+            fragmented = bool(result.get("fragmented"))
+            if fragmented == self._fragmented:
+                return
+            self._fragmented = fragmented
+            access = {STORE_FRAGMENTED: fragmented}
+        else:
+            access = self._access(result)
+            self._read_mode = access[STORE_READ_MODE]
+            self._ephemeral_port = access[STORE_EPHEMERAL_PORT]
         try:
             await self._store(access)
         except Exception as exc:
@@ -888,7 +902,9 @@ answers none is a different case, and the living-room air conditioner here
                 "error.wrong_device", self._language,
                 host=host, expected=self._serial, found=found))
         try:
-            await self._store({**owner_key.to_store(), **self._access(result)})
+            await self._store({
+                **owner_key.to_store(), **self._access(result),
+                **({STORE_FRAGMENTED: False} if self._fragmented else {})})
         except Exception as exc:
             # The type alone: Homey's message could quote what it was given.
             self.log(f"storing the owner key failed: {type(exc).__name__}")
@@ -897,6 +913,7 @@ answers none is a different case, and the living-room air conditioner here
         self._owner_key = owner_key
         self._read_mode = result.get("read_mode")
         self._ephemeral_port = bool(result.get("ephemeral_source_port"))
+        self._fragmented = False
         await self.move_to(host, result["port"])
         return result
 

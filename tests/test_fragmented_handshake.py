@@ -69,6 +69,36 @@ def test_a_search_does_not_wait_for_every_silent_host(reach, waited):  # noqa: F
     assert not waited and not any(_fragmented(kwargs) for _port, kwargs in appliance.built)
 
 
+def _after(*answers):
+    """A handshake that answers the n-th attempt with the n-th of `answers`."""
+    script = list(answers)
+    return lambda _port, kwargs: script.pop(0)(kwargs) if script else None
+
+
+def _silent(_kwargs):
+    return TimeoutError("handshake timed out")
+
+
+def _stale(_kwargs):
+    return ConnectionError("tlsv1 alert decode error")
+
+
+def test_one_lost_handshake_does_not_change_how_an_appliance_is_read(reach, waited):  # noqa: F811
+    """Short messages would cost it push for good, so the ordinary way goes first again."""
+    reach(Appliance(handshake=_after(_silent)))
+    assert "fragmented" not in probe.probe(HOST, "cert", "key", fragmented=None)
+    assert not waited
+
+
+@pytest.mark.parametrize("answer", [_silent, _stale], ids=["silent", "refused"])
+def test_the_short_way_may_need_a_second_attempt(reach, answer):  # noqa: F811
+    """The handshake that drove it off is still open on its side, and has to go first."""
+    appliance = reach(Appliance(handshake=_after(_silent, _silent, answer)))
+    assert probe.probe(HOST, "cert", "key", fragmented=None)["fragmented"] is True
+    assert [_fragmented(kwargs) for _port, kwargs in appliance.built] == [
+        False, False, True, True]
+
+
 def test_failing_both_ways_reports_the_first(reach):  # noqa: F811
     reach(Appliance(handshake=lambda *_: TimeoutError("handshake timed out")))
     with pytest.raises(probe.ProbeFailure) as caught:
@@ -97,17 +127,24 @@ def test_an_appliance_known_to_need_it_gets_it_at_once(reach, waited):  # noqa: 
     assert len(appliance.built) == 1 and not waited
 
 
-def test_a_state_too_large_to_arrive_is_said(reach, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("silent_to, said", [
+    ("/device/0", "error.probe_state_too_large"),
+    ("", "error.probe_certificate_refused"),     # to everything: a refused certificate
+])
+def test_silence_after_connecting_is_told_apart(reach, silent_to, said):  # noqa: F811
     appliance = Appliance(handshake=_drops_off)
+    ordinary = appliance.answer
 
-    def answer(*_):
-        raise FragmentLimitTimeoutError(1024)
+    def answer(href, query):
+        if href.startswith(silent_to):
+            raise FragmentLimitTimeoutError(1024)
+        return ordinary(href, query)
 
     appliance.answer = answer
     reach(appliance)
     with pytest.raises(probe.ProbeFailure) as caught:
         probe.probe(HOST, "cert", "key", fragmented=None)
-    assert caught.value.error_key == "error.probe_state_too_large"
+    assert caught.value.error_key == said
 
 
 def test_a_session_reconnects_the_same_way(reach):  # noqa: F811
@@ -116,6 +153,88 @@ def test_a_session_reconnects_the_same_way(reach):  # noqa: F811
     resources = asyncio.run(session.read_device0())
     assert "/power/vs/0" in resources
     assert all(_fragmented(kwargs) for _port, kwargs in appliance.built)
+
+
+class _Waiting(Appliance):
+    """Remembers how long it was given to send its state."""
+
+    def __call__(self, *args, **kwargs):
+        library = super().__call__(*args, **kwargs)
+        ordinary = library.get
+
+        def get(path, query=(), timeout=None):
+            if path == ["device", "0"]:
+                self.given = timeout
+            return ordinary(path, query, timeout)
+
+        library.get = get
+        return library
+
+
+@pytest.fixture
+def paired(device_module, reach):  # noqa: F811
+    """A device as it comes back from its store, and the appliance it talks to."""
+    def make(**stored):
+        appliance = reach(_Waiting(handshake=_drops_off))
+        device = object.__new__(device_module.ApplianceDevice)
+        device.store = {"host": HOST, "port": 51900, "serial": SERIAL, **stored}
+        device.homey = device.log = device._on_notification = lambda *_: None
+        device.get_store = lambda: dict(device.store)
+
+        async def keep(key, value):
+            device.store[key] = value
+
+        async def nothing(*_):
+            return None
+
+        device.set_store_value = keep
+        device._sync_settings = device.set_settings = nothing
+        device._read_store()
+        device._probe_args = lambda: _credentials()
+        device._session = device._make_session("cert", "key")
+        return device, appliance
+
+    async def _credentials():
+        return "cert", "key"
+
+    return make
+
+
+def test_a_paired_appliance_goes_on_being_reached_that_way(paired):
+    device, appliance = paired(fragmented=True)
+
+    async def run():
+        assert "/power/vs/0" in await device._session.read_device0()
+        assert appliance.given == 30
+        found = await device.probe_here(HOST, "cert", "key", None)
+        assert found["fragmented"] is True
+        await device.adopt_access(found)
+        await device.move_to(HOST, 51900)
+        await device._session.read_device0()
+
+    asyncio.run(run())
+    assert all(_fragmented(kwargs) for _port, kwargs in appliance.built)
+
+
+def test_a_repair_finds_out_again_and_keeps_the_answer(paired):
+    """Or an appliance marked by mistake would be without push until it is paired anew."""
+    device, appliance = paired(fragmented=True)
+    appliance.handshake = lambda *_: None
+
+    async def run():
+        found = await device.probe_here(HOST, "cert", "key", None, fragmented=None)
+        await device.adopt_access(found)
+        await device.move_to(HOST, 51900)
+
+    asyncio.run(run())
+    assert not device._fragmented and not device.store["fragmented"]
+    assert not device._session._fragmented
+
+
+def test_an_owner_key_ends_it(paired):
+    device, _ = paired(fragmented=True)
+    asyncio.run(device.use_owner_key(KEY, HOST))
+    assert not device._fragmented and not device.store["fragmented"]
 
 
 def test_it_is_polled_and_never_subscribed(device_module):  # noqa: F811

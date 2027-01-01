@@ -512,6 +512,10 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
             # the certificate rather than the connection — see the note above.
             answered.add(port)
             report(stage="read", port=port)
+            if fragmented:
+                # Small enough to arrive whatever the limit. An appliance silent to this
+                # too is refusing the certificate, and not its own state's length.
+                session.get(["oic", "d"], timeout=PROBE_GET_TIMEOUT_S)
             if owner_key is not None:
                 resources, read_mode = _read_with_owner_key(session)
                 return {
@@ -661,14 +665,28 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
                else _ERR_HANDSHAKE)
     if (fragmented is None and owner_key is None and silent_port is not None
             and key == _ERR_HANDSHAKE_TIMEOUT):
-        report(stage="fragmented")
-        time.sleep(FRAGMENTED_SETTLE_S)
-        try:
-            return attempt_once(silent_port, 0, fragmented=True)
-        except Exception as exc:
-            if getattr(exc, "error_key", None) == _ERR_TOO_LARGE:
-                raise
-            last_error = f"{last_error}; with short messages: {exc}"
+        # The ordinary way once more first: a single handshake may simply have been lost,
+        # and an appliance connected with short messages goes without push from then on.
+        # Then twice, because the appliance may still hold the handshake it dropped out
+        # of, and the first attempt only clears that away.
+        source_attempt = 0
+        for number, short in enumerate((False, True, True)):
+            if number == 1:
+                report(stage="fragmented")
+                time.sleep(FRAGMENTED_SETTLE_S)
+            else:
+                report(stage="connect", port=silent_port)
+            try:
+                return attempt_once(silent_port, source_attempt, fragmented=short)
+            except Exception as exc:
+                if getattr(exc, "error_key", None) == _ERR_TOO_LARGE:
+                    raise
+                last_error = exc
+                if answered:
+                    key = _ERR_CERTIFICATE
+                    break
+                if peer_holds_stale_session(exc):
+                    source_attempt += 1
     raise ProbeFailure(
         key, host=host,
         detail=f"No port on {host} completed a session "
