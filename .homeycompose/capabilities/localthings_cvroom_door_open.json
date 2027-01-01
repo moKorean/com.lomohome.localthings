@@ -7,14 +7,5 @@
   "getable": true,
   "setable": false,
   "uiComponent": "sensor",
-  "icon": "/assets/capabilities/mdi-fridge-outline.svg",
-  "insights": true,
-  "insightsTitleTrue": {
-    "en": "Convertible compartment door opened",
-    "ko": "변온실 문 열림"
-  },
-  "insightsTitleFalse": {
-    "en": "Convertible compartment door closed",
-    "ko": "변온실 문 닫힘"
-  }
+  "icon": "/assets/capabilities/mdi-fridge-outline.svg"
 }

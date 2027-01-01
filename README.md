@@ -304,7 +304,7 @@ Homey writes a timeline line by itself when a **boolean** capability carrying in
 titles changes — which is why power and the absence sensor were already there and
 nothing else was. Auto dry and the self check now carry those titles too, so a cycle
 starting and finishing shows up as an event, and the absence sensor says which way it
-went rather than just that it moved.
+went rather than just that it moved. The fridge door contact carries them as well.
 
 Two things cannot go that way, which is why they were missing: a **number** with
 insights becomes a chart and produces no line, and a **string** cannot be logged at
@@ -333,7 +333,7 @@ Relocation takes a minute or two, during which the device is unavailable. Reserv
 ## Laundry tile indicator
 
 Washers and dryers expose `measure_remaining_minutes` so **Time remaining** can
-be selected as the device tile's status indicator. Existing devices gain it on
+be selected as the device tile's status indicator (not yet seen on an actual tile). Existing devices gain it on
 refresh after updating the app; no re-pairing is needed. The original
 `localthings_remaining_minutes` capability, Flow cards and Insights history are
 preserved. The indicator uses the same reading, including zero when a cycle finishes.
@@ -450,9 +450,10 @@ them wrongly, and the app can only show what they say.
   door is closed.
 - A two-door fridge-freezer with a `TP1X_REF_21K` board gets no freezer contact. What it
   reports there is not the freezer door: opening only the fridge can read as the freezer
-  open. The combined contact still works. On this board both contacts follow a door after
-  three seconds, so a door opened and shut again within that time may not show. A freezer
-  door left slightly ajar can read as closed.
+  open. On this board both contacts change three to five seconds after the door does, so a
+  door opened and shut again within that time may not show. That is while updates arrive by
+  push; otherwise it is the next poll. A freezer door left slightly ajar can read as
+  closed, and some models never report the freezer door at all.
 
 **A user report is not the same as verification**, and the air purifier row says so
 deliberately. "Verified on hardware" means someone here paired the appliance and read

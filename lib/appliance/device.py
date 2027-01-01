@@ -253,9 +253,6 @@ class ApplianceDevice(device.Device):
         if self._door_timer is not None:
             self._door_timer.cancel()
             self._door_timer = None
-        if self._door_task is not None:
-            # Waiting for its turn, it would open a new session after the close below.
-            self._door_task.cancel()
         if self._poll_task is not None:
             self._poll_task.cancel()
         await self._session.close()
@@ -525,27 +522,40 @@ answers none is a different case, and the living-room air conditioner here
             if not self._door_updates or self._door_timer is not None:
                 return  # Shutdown or a new notification landed before the task ran.
             updates, self._door_updates = self._door_updates, {}
-            if updates.keys() != fridge_doors.SOURCES:
-                # A one-source push can be legitimate or half of a pair. One
-                # direct read of both raw states resolves that ambiguity.
-                path = fridge_doors.AGGREGATE.strip("/").split("/")
-                rep = await self._session.read_resource(path)
-                updates = fridge_doors.aggregate_states(rep)
-                if updates is None:
-                    self.log("door verification GET did not return both raw states")
-                    return
+            states = await self._read_doors()
+            if states is None and updates.keys() == fridge_doors.SOURCES:
+                states = updates
             if (self._door_updates is None or self._door_updates
                     or not fridge_doors.matches(self._resources)):
                 return  # Stopped, superseded by newer push, or surface changed.
-            for href, state in updates.items():
+            # With neither a read nor both notifications, a poll that came in
+            # meanwhile was held back and is shown now.
+            for href, state in (states or {}).items():
                 self._resources[href]["openState"] = state
             await self._apply_href(fridge_doors.COOLER)
         except Exception as exc:
-            self.log(f"door verification failed: {exc}")
+            self.log(f"applying door states failed: {exc}")
         finally:
             self._door_task = None
             if self._door_timer is None and self._door_updates:
                 self._flush_doors()
+
+    async def _read_doors(self) -> dict | None:
+        """Both raw states as they are now, or None if this read did not give them.
+
+        Read even when both doors were heard from: a fridge opened and shut within the
+        quiet period sends four notifications, and with the last one lost the two that
+        are kept belong to different moments.
+        """
+        try:
+            states = fridge_doors.aggregate_states(await self._session.read_resource(
+                fridge_doors.AGGREGATE.strip("/").split("/")))
+        except Exception as exc:
+            self.log(f"door verification failed: {exc}")
+            return None
+        if states is None:
+            self.log("door verification GET did not return both raw states")
+        return states
 
     def _track_task(self, coroutine):
         # A callback, not a coroutine the loop awaits — so the task is kept in a set
@@ -1179,8 +1189,8 @@ answers none is a different case, and the living-room air conditioner here
         # setter yields. A scheduled poll must not bypass the pending debounce.
         doors = fridge_doors.values(resources) if fridge_doors.matches(resources) else None
         for spec in self._registry.specs:
-            is_door = doors is not None and spec.capability in fridge_doors.CAPABILITIES
-            if is_door:
+            from_pair = doors is not None and spec.capability in fridge_doors.CAPABILITIES
+            if from_pair:
                 pending = getattr(self, "_door_updates", {})
                 door_task = getattr(self, "_door_task", None)
                 if (pending is None or pending
@@ -1196,7 +1206,7 @@ answers none is a different case, and the living-room air conditioner here
             if not rep:
                 continue
             try:
-                value = doors[spec.capability] if is_door else spec.read(rep, resources)
+                value = doors[spec.capability] if from_pair else spec.read(rep, resources)
             except Exception as exc:
                 self.log(f"read {spec.capability} failed: {exc}")
                 continue

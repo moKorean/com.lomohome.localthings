@@ -211,7 +211,7 @@ def test_recorded_push_sequence_updates_cooler_and_combined_alarm(Device, monkey
         for capability in fridge_doors.CAPABILITIES:
             assert [v for c, v in d.changes if c == capability] == [
                 False, True, False, True, False]
-        assert reads == [2, 4, 5, 7]  # Only single-source windows need GET.
+        assert reads == list(range(1, 9))  # One GET for each change of position.
 
     asyncio.run(run())
 
@@ -237,7 +237,7 @@ def test_a_poll_cannot_publish_half_a_pair_during_debounce(Device, monkeypatch):
 
 
 @pytest.mark.parametrize("get_result", ["complete", "incomplete", "timeout"])
-def test_lost_door_push_verifies_the_pair_with_one_get(Device, monkeypatch, get_result):
+def test_one_door_push_verifies_the_pair_with_one_get(Device, monkeypatch, get_result):
     d, clock = device(Device), Clock()
     reads = []
 
@@ -294,11 +294,13 @@ def test_new_push_supersedes_inflight_door_get(Device, monkeypatch):
     async def run():
         started, finish = asyncio.Event(), asyncio.Event()
 
+        answers = [resources(1), resources(4)]  # Open, then closed again.
+
         class Session:
             async def read_resource(self, _path):
                 started.set()
                 await finish.wait()
-                return resources(1)[fridge_doors.AGGREGATE]
+                return answers.pop(0)[fridge_doors.AGGREGATE]
 
         d._session = Session()
         await d._apply(d._resources)
@@ -333,31 +335,48 @@ def test_uninit_cancels_a_pending_door_update(Device):
     assert d._door_timer is None
 
 
-def test_uninit_stops_a_door_read_that_is_still_waiting(Device, monkeypatch):
-    """It would otherwise open a new session to an appliance that was just let go."""
+@pytest.mark.parametrize("answers", [True, False])
+def test_a_lost_half_of_a_short_opening_does_not_hold_the_alarm(Device, monkeypatch, answers):
+    """Opened and shut within the quiet period, and the freezer's Close never arrived."""
     d, clock = device(Device), Clock()
-    d._poll_task = None
-    events = []
 
     class Session:
         async def read_resource(self, _path):
-            events.append("waiting")
-            await asyncio.sleep(0)
-            await asyncio.sleep(0)
-            events.append("connected")
-
-        async def close(self):
-            events.append("closed")
-
-    d._session = Session()
+            if not answers:
+                raise TimeoutError
+            return resources(0)[fridge_doors.AGGREGATE]
 
     async def run():
+        d._session = Session()
+        await d._apply(d._resources)
         monkeypatch.setattr(asyncio, "get_running_loop", lambda: clock)
-        d._on_notification(fridge_doors.COOLER, {"openState": "Open"})
-        clock.timers[0].callback()
-        await asyncio.sleep(0)
-        await d.on_uninit()
-        await asyncio.gather(*d._tasks, return_exceptions=True)
+        for href, state in ((fridge_doors.COOLER, "Open"), (fridge_doors.FREEZER, "Open"),
+                            (fridge_doors.COOLER, "Close")):
+            d._on_notification(href, {"openState": state})
+        await clock.advance(3.01, d)
+        # Unanswered, both notifications are still the best there is.
+        assert d._values == {fridge_doors.COOLER_CAP: False, "alarm_contact": not answers}
 
     asyncio.run(run())
-    assert events == ["waiting", "closed"]
+
+
+def test_a_poll_held_back_is_shown_when_the_door_read_fails(Device, monkeypatch):
+    d, clock = device(Device), Clock()
+
+    class Session:
+        async def read_resource(self, _path):
+            return {}
+
+    async def run():
+        d._session = Session()
+        await d._apply(d._resources)
+        d.changes.clear()
+        monkeypatch.setattr(asyncio, "get_running_loop", lambda: clock)
+        d._on_notification(fridge_doors.COOLER, {"openState": "Open"})
+        d._resources = resources(1)
+        await d._apply(d._resources)
+        assert d.changes == []
+        await clock.advance(3.01, d)
+        assert d._values == {fridge_doors.COOLER_CAP: True, "alarm_contact": True}
+
+    asyncio.run(run())

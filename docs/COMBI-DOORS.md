@@ -31,15 +31,19 @@ and item 1 is raw cooler.
 ## Implementation and scope
 
 - The read-only fridge contact is on every refrigerator that lists `/door/cooler/0`.
-  Gate the door handling below on model prefix `TP1X_REF_21K`, exactly the two individual door paths above, and exactly two
-  items (IDs 0 and 1) in the aggregate. The prefix was read from paired Homey settings.
+  Gate the door handling below on model prefix `TP1X_REF_21K`, exactly the two
+  individual door paths above, and exactly two items (IDs 0 and 1) in the aggregate.
+  The prefix was read from paired Homey settings.
 - Subscribe to both individual resources instead of the aggregate on that surface.
 - Publish the fridge contact and combined alarm from the same snapshot after three seconds
   without another individual-door notification. The largest captured gap between
   paired changes was 2.23 seconds. Polling cannot bypass a pending debounce.
-- If only one resource notified, read `/doors/vs/0` once to confirm both raw
-  states. If that read fails or is incomplete, keep the last published status
-  until a complete update. Discard the result if a newer push arrives during the read.
+- Then read `/doors/vs/0` once for both raw states, also when both resources notified:
+  after a short opening with one lost push, the two kept values can belong to different
+  moments. If that read fails or is incomplete, use the two notifications, or with only
+  one keep the last polled status. Discard the result if a newer push arrives during
+  the read. (Changed when merged. The tests on Homey Pro below ran a version that read
+  only when one resource had notified.)
 - Add a Fridge door GUI contact, history and Flow cards. Preserve the
   combined alarm and its Flow capability ID. The freezer resource still feeds
   the combined alarm; no separate freezer contact or Flow card is exposed.
@@ -62,9 +66,9 @@ independent freezer state. They also cover a lost push, a failed or incomplete
 verification GET, a new push during GET, the third-door regression, and timer cleanup.
 
 The three-second quiet period can suppress shorter pulses. A verification GET
-adds latency on single-source updates; steady-state polling cadence still follows
+adds latency to each update; steady-state polling cadence still follows
 the existing rules. This does not detect a door transition if every push for it
-is lost: the next scheduled poll remains the fallback.
+is lost, or if the verification read fails too: the next scheduled poll remains the fallback.
 
 The diagnostic transport was `smartthings-local` 0.1.25. The locally installed
 earlier patched app (including the experimental freezer contact) was tested on one TP1X_REF_21K two-door unit. The two contacts and
@@ -104,7 +108,7 @@ The alarm cannot detect ajar positions that the appliance reports as closed.
 
 ## Validation on Homey Pro
 
-The final code (efc9e79) was installed over the earlier test build on one
+The code as submitted in #10 was installed over the earlier test build on one
 Homey Pro (2026) and tested on the same two-door unit on 2026-11-23.
 Homey's timeline recorded these local times:
 
