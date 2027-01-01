@@ -59,7 +59,7 @@ def air(av, monkeypatch):
     """`av`, with the network and the clock in between taken out."""
     from lib.av import tv as module
     REAL.update({name: getattr(module, name) for name in (
-        "WAKE_S", "LOOK_AGAIN_S", "PORT_CHECK_AFTER_S")})
+        "WAKE_S", "LOOK_AGAIN_S", "PORT_CHECK_AFTER_S", "PORT_CHECK_UNTIL_S")})
 
     def install(unit, woken_by=None):
         def send(macs, to):
@@ -74,6 +74,7 @@ def air(av, monkeypatch):
     monkeypatch.setattr(module, "LOOK_AGAIN_S", 0)
     monkeypatch.setattr(module, "WAKE_S", 0.3)
     monkeypatch.setattr(module, "PORT_CHECK_AFTER_S", 0.1)
+    monkeypatch.setattr(module, "PORT_CHECK_UNTIL_S", 0.2)
     monkeypatch.setattr(module.discovery, "local_subnet", lambda: ("192.0.2", "192.0.2.5"))
     return install
 
@@ -498,7 +499,9 @@ def test_a_helper_that_refuses_the_key_does_not_take_the_port(air, monkeypatch):
     run(steps)
 
 
-def test_a_tv_back_on_another_port_is_found_while_it_is_turned_on(air, monkeypatch):
+@pytest.mark.parametrize("up_after,checks", [(0, 1), (15, 2)])
+def test_a_tv_back_on_another_port_is_found_while_it_is_turned_on(
+        air, monkeypatch, up_after, checks):
     """In the proportions of the real thing: a port that is gone costs a whole handshake."""
     from lib.av import search
     from lib.av import tv as module
@@ -508,12 +511,17 @@ def test_a_tv_back_on_another_port_is_found_while_it_is_turned_on(air, monkeypat
     async def steps(device):
         unit.deaf = True
         await polls(device, 2)
-        for name in ("WAKE_S", "LOOK_AGAIN_S", "PORT_CHECK_AFTER_S"):
-            monkeypatch.setattr(module, name, REAL[name] / 25)
+        for name, seconds in REAL.items():
+            monkeypatch.setattr(module, name, seconds / 25)
+        began = time.monotonic()
+
+        def up():
+            return time.monotonic() - began > up_after / 25
+
         unit.deaf = False
 
         def handshake(port, _kwargs):
-            if port == 40123:
+            if port == 40123 and up():
                 return None
             time.sleep(module.HANDSHAKE_S / 25)
             return TimeoutError("x")
@@ -521,9 +529,9 @@ def test_a_tv_back_on_another_port_is_found_while_it_is_turned_on(air, monkeypat
         unit.handshake = handshake
         await device._session.close()
         monkeypatch.setattr(search, "moved", lambda host, port, quick=False: (
-            hurried.append(quick) or [40123]))
+            time.sleep(search.SCAN_S / 25) or hurried.append(quick) or [40123] * up()))
         await device._write("onoff", True)
-        assert device.store["port"] == 40123 and hurried == [True]
+        assert device.store["port"] == 40123 and hurried == [True] * checks
 
     run(steps)
 

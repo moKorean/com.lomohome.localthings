@@ -8,6 +8,7 @@ logical caller.
 """
 
 import asyncio
+import contextlib
 
 import cbor2
 from smartthings_local.protocol.dtls_session import DtlsCoapSession
@@ -294,14 +295,20 @@ class Session:
             if rep is not None:
                 self._known[href] = rep
 
+    @contextlib.asynccontextmanager
+    async def closed(self):
+        """This session closed and kept closed, for as long as the block takes."""
+        async with self._lock:
+            await self._close_unlocked()
+            yield
+
     async def while_closed(self, fn, *args):
         """Run blocking `fn` with this session closed and kept closed.
 
         For a probe of the same appliance, which needs the source port this session is
         pinned to. A poll that comes due meanwhile waits for it.
         """
-        async with self._lock:
-            await self._close_unlocked()
+        async with self.closed():
             return await self._run(fn, *args)
 
     async def read_resource(self, path_segs: list[str],

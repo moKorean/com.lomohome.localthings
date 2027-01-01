@@ -22,12 +22,14 @@ from lib.session import Answered, Session, WriteRefused
 # How long a connection may take. One that worked took up to 3.5 s on a TV coming on.
 HANDSHAKE_S = 5.0
 # How long a turn-on is followed. TVs answered after 4 to 18 s. The last question is
-# asked before this is up, and can take HANDSHAKE_S and ANSWER_S: 33 s in all.
+# asked before this is up, and can take HANDSHAKE_S and ANSWER_S: 33 s in all. Only when
+# something else there answers a handshake and then goes silent is it up to 8 s more.
 WAKE_S = 25.0
 LOOK_AGAIN_S = 2.0
-# A new port is not looked for before this, as a TV that is still dark makes that slow,
-# nor in the second half, which it would outlast.
+# When a new port is looked for. Not at once, as a TV that is still dark makes that slow.
+# With a question to a dead port in between this is twice, at about 7 and 18 s.
 PORT_CHECK_AFTER_S = 6.0
+PORT_CHECK_UNTIL_S = 21.0
 PORT_CHECK_S = 4.0
 
 CHANNEL, APP = "localthings_tv_channel", "localthings_tv_app"
@@ -48,8 +50,8 @@ class TvDevice(AvDevice):
         self._power = asyncio.Lock()
         await super().on_init()
 
-    def _make_session(self, cert_pem, key_pem) -> Session:
-        session = super()._make_session(cert_pem, key_pem)
+    def _make_session(self, cert_pem, key_pem, port: int | None = None) -> Session:
+        session = super()._make_session(cert_pem, key_pem, port)
         session.handshake_timeout = HANDSHAKE_S
         return session
 
@@ -236,7 +238,8 @@ class TvDevice(AvDevice):
             await asyncio.sleep(LOOK_AGAIN_S)
             if self._on:                # a poll saw it come on
                 break
-            if on is None and PORT_CHECK_AFTER_S < time.monotonic() - began < WAKE_S / 2:
+            if on is None and (
+                    PORT_CHECK_AFTER_S < time.monotonic() - began < PORT_CHECK_UNTIL_S):
                 # Ahead of the question: on a port that is gone that takes HANDSHAKE_S.
                 await self._follow_moved_port(within=PORT_CHECK_S)
             on, trouble = await self._look()

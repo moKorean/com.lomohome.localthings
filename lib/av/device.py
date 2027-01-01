@@ -51,11 +51,14 @@ class AvDevice(ApplianceDevice):
         self._stop_search.set()
         await super().on_uninit()
 
-    def _make_session(self, cert_pem, key_pem) -> Session:
+    def _make_session(self, cert_pem, key_pem, port: int | None = None) -> Session:
         # `/device/0` has neither of the two, and none of these boards serves it.
-        return Session(self._host, self._port, cert_pem, key_pem, log=self.log,
-                       owner_key=self._owner_key, read_mode=READ_PER_HREF,
-                       ephemeral_port=self._ephemeral_port, also=(OIC_D, OIC_P))
+        session = Session(
+            self._host, port or self._port, cert_pem, key_pem, log=self.log,
+            owner_key=self._owner_key, read_mode=READ_PER_HREF,
+            ephemeral_port=self._ephemeral_port, also=(OIC_D, OIC_P))
+        session.retired = self._stop_search.is_set()    # removed: it opens nothing more
+        return session
 
     async def _try_observe(self) -> None:
         """Never. See above."""
@@ -80,10 +83,12 @@ class AvDevice(ApplianceDevice):
         and probes everything, which a turn-on cannot wait for. `within` is for a caller
         in a hurry. Anyone else may start a search of every port, which goes on by itself.
         """
+        host, port = self._host, self._port
+        until = None if within is None else time.monotonic() + within
         try:
             async with asyncio.timeout(within):
                 moved = await asyncio.get_running_loop().run_in_executor(
-                    None, search.moved, self._host, self._port, within is not None)
+                    None, search.moved, host, port, within is not None)
         except TimeoutError:
             return False
         if not moved:
@@ -91,35 +96,52 @@ class AvDevice(ApplianceDevice):
             if within is None and await self._search_is_due():
                 self._searching = self._soon(self._search())
             return False
-        if self._moving.locked():       # a search has just found something
-            return False
-        return await self._try_ports(moved)
+        return await self._try_ports(host, port, moved, until)
 
-    async def _try_ports(self, ports: list[int]) -> bool:
-        """Move to the one of `ports` that takes the key and is this device, if any."""
+    async def move_to(self, host: str, port: int) -> None:
+        """Also for Repair, which has to have the last word: it waits for a port that is
+        being tried, and whoever finds one after it does not use it."""
         async with self._moving:
-            if (self._host, ports) == self._not_ours:
+            self._not_ours = None
+            await super().move_to(host, port)
+
+    async def _try_ports(self, host: str, before: int, ports: list[int],
+                         until: float | None = None) -> bool:
+        """Move to the one of `ports` that takes the key and is this device, if any.
+
+        Each is asked over a connection of its own. The device keeps the port it has, in
+        the store too, until another one has proved right. None is begun after `until`.
+        """
+        async with self._moving:
+            if (host, before) != (self._host, self._port):
+                return True             # moved meanwhile, by Repair or a search
+            credentials = await self._probe_args()
+            if credentials is None or (host, ports) == self._not_ours:
                 return False
-            before, refused = self._port, 0
-            for port in ports:
-                if self._stop_search.is_set():
-                    return False        # removed meanwhile: open nothing any more
-                await self.move_to(self._host, port)
-                try:
-                    who = await self._session.read_resource(path(OIC_D), first_wait=ANSWER_S)
-                except Exception as exc:
-                    refused += probe.refuses_owner_key(exc)
-                    self.log(f"{self._host}:{port} did not answer: {exc}")
-                    continue
-                if search.same_id(who.get("di"), self._serial):
-                    self.log(f"{self._host} now answers on {port} instead of {before}")
-                    return True
-                refused += 1
-            if self._stop_search.is_set():
-                return False
-            await self.move_to(self._host, before)
+            right, refused = None, 0
+            # The source port is the same, so the two cannot be open at once.
+            async with self._session.closed():
+                for port in ports:
+                    if port != ports[0] and until is not None and time.monotonic() > until:
+                        break
+                    trial = self._make_session(*credentials[:2], port=port)
+                    try:
+                        who = await trial.read_resource(path(OIC_D), first_wait=ANSWER_S)
+                        if search.same_id(who.get("di"), self._serial):
+                            right = port
+                            break
+                        refused += 1
+                    except Exception as exc:
+                        refused += probe.refuses_owner_key(exc)
+                        self.log(f"{host}:{port} did not answer: {exc}")
+                    finally:
+                        await trial.close()
+            if right is not None:
+                await super().move_to(host, right)
+                self.log(f"{host} now answers on {right} instead of {before}")
+                return True
             if refused == len(ports):   # one that was silent may just be starting up
-                self._not_ours = (self._host, ports)
+                self._not_ours = (host, ports)
             return False
 
     async def _search_is_due(self) -> bool:
@@ -131,14 +153,17 @@ class AvDevice(ApplianceDevice):
         the address. Neither is taken for this device.
         """
         now = time.monotonic()
-        if now < self._search_after or not (self._searching is None or self._searching.done()):
+        if now < self._search_after:
             return False
         if not await asyncio.to_thread(search.refuses, self._host, self._port):
             self._gone_since = None
             return False
         self._gone_since = self._gone_since or now
-        return (now - self._gone_since >= BOOT_S
-                or not await asyncio.to_thread(search.refuses, self._host, search.STACK_PORT))
+        booted = (now - self._gone_since >= BOOT_S
+                  or not await asyncio.to_thread(search.refuses, self._host, search.STACK_PORT))
+        # Last, as another caller can have begun one during these questions.
+        return booted and now >= self._search_after and (
+            self._searching is None or self._searching.done())
 
     async def _search(self) -> None:
         """Ask every port, and read the device again if one turns out to be it."""
@@ -153,8 +178,7 @@ class AvDevice(ApplianceDevice):
                 self._search_after = time.monotonic() + SEARCH_AGAIN_S * 2 ** self._searches
                 self._searches += 1
             ports = [port for port in found if port != current]
-            if ports and (host, current) == (self._host, self._port) \
-                    and await self._try_ports(ports):
+            if ports and await self._try_ports(host, current, ports):
                 await self._read_and_apply()
         except Exception as exc:
             self.log(f"searching {host} failed: {exc}")
@@ -234,6 +258,8 @@ class AvDevice(ApplianceDevice):
     async def _in_words(self, label: str, value):
         """Whatever goes wrong inside, as a sentence. The appliances' code raises its own
         as RuntimeError; anything else is the library's."""
+        async with self._moving:        # a port being tried may be the one to send it to
+            pass
         try:
             yield
         except RuntimeError:

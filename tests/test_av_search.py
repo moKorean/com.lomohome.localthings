@@ -46,7 +46,7 @@ def named(monkeypatch):
     """Who answers on a port, as the library would read it there."""
     found = {}
     monkeypatch.setattr(search, "read_ocf_responder", lambda host, port, **_: (
-        types.SimpleNamespace(rt=found[port][0], di=found[port][1], secure_ports=(42000,))))
+        types.SimpleNamespace(rt=found[port][0], di=found[port][1], secure_ports=(5684, 42000))))
     monkeypatch.setattr(search, "GRACE_S", 0.3)
     return found
 

@@ -5,6 +5,7 @@ import asyncio
 import json
 import re
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -540,8 +541,129 @@ def test_a_bar_that_is_removed_stops_looking_and_opens_nothing(av, lost):
         await device.on_uninit()
         assert device._stop_search.is_set()
         built = len(appliance.built)
-        assert await device._try_ports([41000, 41001]) is False
+        host, port = device._host, device._port
+        assert await device._try_ports(host, port, [41000, 41001]) is False
+        await device.move_to(host, 41000)       # one that was under way
+        with pytest.raises(ConnectionError):
+            await device._session.connect()
         assert len(appliance.built) == built and appliance.open == 0
+
+    run(av, appliance, steps)
+
+
+@pytest.fixture
+def trying(av, monkeypatch):
+    """A bar that was asked for on 41000, where the handshake hangs until `go` is set."""
+    from lib.av import search
+
+    def start(appliance, device, answer=lambda: None):
+        begun, go = threading.Event(), threading.Event()
+
+        def handshake(port, _kwargs):
+            if port != 41000:
+                return None
+            begun.set()
+            go.wait(5)
+            return answer()
+
+        appliance.handshake = handshake
+        monkeypatch.setattr(search, "moved", lambda *_: [41000])
+        return asyncio.create_task(device._follow_moved_port()), begun, go
+
+    return start
+
+
+@pytest.mark.parametrize("answer", [lambda: None, lambda: TimeoutError("x")])
+def test_a_repair_has_the_last_word_over_a_port_being_tried(av, trying, answer):
+    appliance = unit()
+
+    async def steps(device):
+        following, begun, go = trying(appliance, device, answer)
+        await asyncio.to_thread(begun.wait, 5)
+        repair = asyncio.create_task(device.move_to("192.0.2.77", 49155))
+        await asyncio.sleep(0.02)
+        go.set()
+        await asyncio.gather(following, repair)
+        assert (device.store["host"], device.store["port"]) == ("192.0.2.77", 49155)
+        assert (device._session._host, device._session._port) == ("192.0.2.77", 49155)
+
+    run(av, appliance, steps)
+
+
+def test_a_port_found_at_the_address_before_a_repair_is_not_used(av):
+    appliance = unit()
+
+    async def steps(device):
+        host, port = device._host, device._port
+        await device.move_to("192.0.2.77", 49155)
+        built = len(appliance.built)
+        assert await device._try_ports(host, port, [41000]) is True, "worth asking again"
+        assert device.store["port"] == 49155 and len(appliance.built) == built
+
+    run(av, appliance, steps)
+
+
+def test_a_port_is_not_kept_before_it_has_proved_right(av, trying):
+    """The app can be stopped at any moment, and starts again with what is stored."""
+    appliance = unit()
+
+    async def steps(device):
+        before = device.store["port"]
+        following, begun, go = trying(appliance, device)
+        await asyncio.to_thread(begun.wait, 5)
+        assert device.store["port"] == device._port == before
+        go.set()
+        assert await following is True
+        assert device.store["port"] == 41000
+        assert appliance.open == 0, "the connection it was asked over is still open"
+
+    run(av, appliance, steps)
+
+
+def test_a_command_waits_for_a_port_being_tried(av, trying):
+    appliance = unit()
+
+    async def steps(device):
+        following, begun, go = trying(appliance, device)
+        await asyncio.to_thread(begun.wait, 5)
+        command = asyncio.create_task(device._write("volume_set", 0.2))
+        await asyncio.sleep(0.02)
+        go.set()
+        await asyncio.gather(following, command)
+        assert appliance.built[-1][0] == 41000
+
+    run(av, appliance, steps)
+    assert appliance.sent(AUDIO) == [{"volume": 20}]
+
+
+def test_two_callers_begin_one_search(av, lost):
+    appliance, calls = unit(), []
+
+    async def steps(device):
+        lost(appliance, lambda *_: calls.append(1) or [])
+        await asyncio.gather(device._follow_moved_port(), device._follow_moved_port())
+        await device._searching
+        assert calls == [1] and device._searches == 1
+
+    run(av, appliance, steps)
+
+
+def test_a_caller_in_a_hurry_does_not_try_every_port(av, monkeypatch):
+    from lib.av import search
+    appliance, tried = unit(), []
+    monkeypatch.setattr(search, "moved", lambda *_: [41000, 41001])
+
+    def handshake(port, _kwargs):
+        tried.append(port)
+        time.sleep(0.1)
+        return TimeoutError("x")
+
+    async def steps(device):
+        appliance.handshake = handshake
+        assert await device._follow_moved_port(within=0.05) is False
+        assert tried == [41000]
+        assert await device._follow_moved_port() is False
+        assert tried == [41000, 41000, 41001]
 
     run(av, appliance, steps)
 
@@ -586,6 +708,27 @@ def test_a_bar_on_an_unusual_port_is_found_for_pairing(hidden):
     assert device["store"]["port"] == 41000
     assert appliance.searched == ["192.0.2.10"]
     assert probe.SEARCHED == {}
+
+
+def test_stopping_the_app_or_removing_the_bar_stops_a_search_for_it(av, hidden, monkeypatch):
+    """Each hands the search the event that it sets when it goes away."""
+    from lib.av import search
+    from lib.owner_key import OwnerKey
+    appliance, stops = unit(), []
+    driver = object.__new__(load("soundbar/driver"))
+    driver._stop_search = threading.Event()
+
+    async def steps(device):
+        hidden(appliance)
+        monkeypatch.setattr(search, "find", lambda host, stop: stops.append(stop) or [])
+        with pytest.raises(probe.ProbeFailure):
+            await device.use_owner_key(
+                OwnerKey("11111111-2222-4333-8444-555555555555", "ab" * 16), "192.0.2.10")
+        assert stops == [device._stop_search]
+        await driver.on_uninit()
+        assert driver._stop_search.is_set()
+
+    run(av, appliance, steps)
 
 
 def test_repair_finds_a_bar_on_an_unusual_port(av, hidden):
