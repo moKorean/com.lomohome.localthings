@@ -1,0 +1,15 @@
+{
+  "type": "boolean",
+  "title": {
+    "en": "Auto detergent",
+    "ko": "세제 자동 투입"
+  },
+  "desc": {
+    "en": "Whether the washer dispenses detergent by itself.",
+    "ko": "세탁기가 세제를 스스로 넣는지입니다."
+  },
+  "getable": true,
+  "setable": true,
+  "uiComponent": "toggle",
+  "icon": "/assets/capabilities/mdi-spray-bottle.svg"
+}

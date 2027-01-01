@@ -66,6 +66,14 @@ class Spec:
     # like the app is broken. Homey only accepts these per device, not in the
     # manifest, because they differ per unit.
     options: Callable[[dict, dict], dict] | None = None
+    # resources -> the values this unit accepts, for a write whose list lives on
+    # another resource than the value does. An empty list means the unit does not say,
+    # and the write is refused: this is for settings where a guess costs the user
+    # something, like a washing machine started on the wrong cycle.
+    accepts: Callable[[dict], list] | None = None
+    # Read the value back after writing and fail if the appliance let it go. For
+    # writes that have been acknowledged and dropped on real units.
+    confirm: bool = False
 
     @property
     def writable(self) -> bool:

@@ -1,0 +1,15 @@
+{
+  "type": "boolean",
+  "title": {
+    "en": "Auto open door",
+    "ko": "오토 오픈 도어"
+  },
+  "desc": {
+    "en": "Whether the door may open by itself when touched or asked. Turning this on does not open it.",
+    "ko": "문을 만지거나 말로 요청했을 때 스스로 열리게 할지입니다. 켠다고 문이 열리지는 않습니다."
+  },
+  "getable": true,
+  "setable": true,
+  "uiComponent": "toggle",
+  "icon": "/assets/capabilities/mdi-arrow-left-right.svg"
+}

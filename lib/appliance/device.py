@@ -20,6 +20,8 @@ from homey import device
 
 from lib import compat, discovery, i18n, probe, registry
 from lib.const import (
+    CONFIRM_ATTEMPTS,
+    CONFIRM_WAIT_S,
     OBSERVE_GRACE_S,
     OBSERVE_REFRESH_S,
     OBSERVE_RETRY_S,
@@ -36,6 +38,7 @@ from lib.const import (
     UNAVAILABLE_AFTER_FAILURES,
     WRITE_SETTLE_S,
 )
+from lib.registry import courses
 from lib.registry.base import ValueNotAdvertised
 from lib.resources import read_serial
 from lib.session import Session
@@ -1034,7 +1037,12 @@ answers none is a different case, and the living-room air conditioner here
         """The value as a user would recognise it, not as the wire spells it."""
         if capability == "target_temperature":
             return f"{value}"
-        return str(i18n.translate(f"ac_mode.{value}", self._language) or value)
+        cycle = courses.label(capability, value, self._language)
+        if cycle:
+            return cycle
+        key = f"ac_mode.{value}"
+        label = i18n.translate(key, self._language)
+        return str(value) if label == key else label     # a missing key comes back as is
 
     async def _maybe_trigger(self, capability: str, value) -> None:
         """Fire a trigger for a *sub*-capability. Homey handles the rest itself.
@@ -1121,6 +1129,28 @@ answers none is a different case, and the living-room air conditioner here
 
         return listener
 
+    async def _confirm_write(self, spec, value) -> None:
+        """Read the setting back until the appliance reports it, or fail the write.
+
+        Twice, because a washing machine takes a few seconds to settle a change and can
+        answer with the old value in between. The whole wait stays well inside what
+        Homey allows a capability listener.
+        """
+        shown = None
+        for _attempt in range(CONFIRM_ATTEMPTS):
+            await asyncio.sleep(CONFIRM_WAIT_S)
+            rep = await self._session.read_resource(spec.href.strip("/").split("/"))
+            self._resources[spec.href] = rep
+            shown = spec.read(rep, self._resources)
+            if shown == value:
+                await self.set_capability_value(spec.capability, value)
+                return
+        self.log(f"write {spec.capability}={value!r} was accepted and not kept: {shown!r}")
+        raise RuntimeError(i18n.translate(
+            "error.not_kept", self._language,
+            capability=self._label(spec.capability),
+            value=self._label_value(spec.capability, value)))
+
     async def _write(self, capability: str, value) -> None:
         # Pass the resources: a capability declared in both an OCF and a vendor
         # form must resolve to the one this appliance actually reports, or the
@@ -1133,6 +1163,14 @@ answers none is a different case, and the living-room air conditioner here
 
         rep = self._resources.get(spec.href) or {}
         try:
+            if spec.accepts is not None:
+                accepted = spec.accepts(self._resources)
+                if not accepted:
+                    raise RuntimeError(i18n.translate(
+                        "error.cycles_not_listed", self._language,
+                        capability=self._label(capability)))
+                if value not in accepted:
+                    raise ValueNotAdvertised(value, accepted)
             payload = spec.write(value, rep)
         except ValueNotAdvertised as refused:
             # The unit's own supported-value list lacks it. Name that list: it is
@@ -1142,8 +1180,10 @@ answers none is a different case, and the living-room air conditioner here
                 f"write {capability}={value!r} refused by {spec.href} "
                 f"supportedModes {refused.supported!r}")
             raise RuntimeError(i18n.translate(
-                "error.value_not_advertised", self._language, value=value,
-                supported=", ".join(str(item) for item in refused.supported))
+                "error.value_not_advertised", self._language,
+                value=self._label_value(capability, value),
+                supported=", ".join(
+                    str(self._label_value(capability, item)) for item in refused.supported))
             ) from refused
         if payload is None:
             # This app never declared the value; refuse rather than send
@@ -1154,6 +1194,15 @@ answers none is a different case, and the living-room air conditioner here
         # A write asking for the value the device already holds is refused
         # ("controlResponse result False"), which surfaced as a spurious error
         # whenever the requested value happened to match. Nothing needs sending.
+        if spec.confirm:
+            # The cache is not enough here: notifications get lost, and a cycle turned
+            # back at the panel would then pass for the one being asked for.
+            try:
+                rep = await self._session.read_resource(spec.href.strip("/").split("/"))
+                self._resources[spec.href] = rep
+            except Exception as exc:
+                self.log(f"reading {spec.href} before the write failed: {exc}")
+                rep = {}
         try:
             current = spec.read(rep, self._resources) if rep else None
         except Exception:
@@ -1181,6 +1230,10 @@ answers none is a different case, and the living-room air conditioner here
             raise RuntimeError(i18n.translate(
                 "error.write_rejected", self._language,
                 capability=self._label(capability), value=value))
+
+        if spec.confirm:
+            await self._confirm_write(spec, value)
+            return
 
         # Optimistic apply, so the tile reflects the change before the next poll.
         # Merge the body actually sent and re-read it through the spec, so the tile

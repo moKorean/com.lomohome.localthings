@@ -182,6 +182,11 @@ OBSERVE_REFRESH_S = 6 * 3600.0
 # settles slowly doesn't revert the value just set.
 WRITE_SETTLE_S = 4.0
 
+# For the writes that are read back before being believed: how long to wait before
+# each look, and how many looks.
+CONFIRM_WAIT_S = 3.0
+CONFIRM_ATTEMPTS = 2
+
 # Consecutive poll failures before searching the network for this appliance by
 # serial. Three rather than one: a single timeout is usually the appliance being
 # briefly busy, and a full sweep is far more expensive than waiting one interval.

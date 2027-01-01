@@ -1,0 +1,55 @@
+{
+  "title": {
+    "en": "Softener amount !{{is|is not}} [[value]]",
+    "ko": "섬유유연제 투입량 [[value]] !{{임|아님}}"
+  },
+  "titleFormatted": {
+    "en": "Softener amount !{{is|is not}} [[value]]",
+    "ko": "섬유유연제 투입량 [[value]] !{{임|아님}}"
+  },
+  "hint": {
+    "en": "Checks the value as the appliance last reported it.",
+    "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=appliance&capabilities=localthings_softener_level"
+    },
+    {
+      "name": "value",
+      "type": "dropdown",
+      "values": [
+        {
+          "id": "00",
+          "title": {
+            "en": "None",
+            "ko": "없음"
+          }
+        },
+        {
+          "id": "01",
+          "title": {
+            "en": "Low",
+            "ko": "적게"
+          }
+        },
+        {
+          "id": "02",
+          "title": {
+            "en": "Medium",
+            "ko": "보통"
+          }
+        },
+        {
+          "id": "03",
+          "title": {
+            "en": "High",
+            "ko": "많이"
+          }
+        }
+      ]
+    }
+  ]
+}

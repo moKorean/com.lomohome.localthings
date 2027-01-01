@@ -112,13 +112,54 @@ _MODE_FIELD = {
 }
 
 
+HREF_EDIT_COURSE = "/wm/editcourse/vs/0"
+
+
+def _hex_pairs(text) -> list[str]:
+    """`010A` -> `["01", "0a"]`, or [] for anything that is not whole pairs."""
+    text = str(text or "")
+    if not text or len(text) % 2 or any(c not in "0123456789abcdefABCDEF" for c in text):
+        return []
+    return [text[i:i + 2].lower() for i in range(0, len(text), 2)]
+
+
+def _selectable_cycles(resources: dict) -> list[str]:
+    """The cycle codes this unit lists as its own, or [] when it lists none.
+
+    Only `/wm/editcourse/vs/0` is believed. Units without it carry the list inside an
+    opaque packed record whose width has to be guessed, and on one dump the guess does
+    not settle, which is why cycles were read-only until 2027-01-01. Restricting the
+    write to units that say so plainly needs no guess (docs/BACKLOG.md).
+
+    A one-body washer-dryer is refused too: it reports a washer's table and a dryer's,
+    with one list and one `Course_` token between them, so a code does not say which
+    half it is for.
+    """
+    if HREF_WASHER_COURSE in resources and HREF_DRYER_COURSE in resources:
+        return []
+    listed = (resources.get(HREF_EDIT_COURSE) or {}).get("x.com.samsung.da.editCourseList")
+    prefix, _, codes = str(listed or "").partition("_")
+    return _hex_pairs(codes) if prefix == "EditCourseList" else []
+
+
+def _write_cycle(value, _rep):
+    return ["course", "vs", "0"], {
+        "x.com.samsung.da.options": [f"Course_{str(value).upper()}"]}
+
+
 def _cycle_specs():
     """One spec per confirmed course table, built from the catalog rather than
-    listed by hand so that adding a table is a courses.py change."""
+    listed by hand so that adding a table is a courses.py change.
+
+    The write is confirmed by reading back. On the reference's tracker one owner's
+    dryer takes a cycle and starts it, and another's washer acknowledges the same
+    write and runs what its panel shows; only the appliance can say which this is.
+    """
     for (family, table_id), (capability, catalog) in courses.BY_TABLE.items():
         field, href = _MODE_FIELD[family]
         read = _read_table_cycle(field, family, table_id, catalog)
-        yield Spec(capability, href, read,
+        yield Spec(capability, href, read, _write_cycle,
+                   accepts=_selectable_cycles, confirm=True,
                    exists=lambda rep, resources, _r=read: _r(rep, resources) is not None)
 
 
@@ -167,6 +208,51 @@ DISH_CYCLE = (
 
 HREF_WASHER = "/washer/vs/0"
 
+# Automatic dispensing. The amount is a token in `/course/vs/0`'s options[], and the
+# amounts a unit offers are beside it as `SupportedDetergentLevelCtrl_00010203`. The
+# list is zero-padded and the value is not (`DetergentLevelCtrl_2`), so they are
+# matched as numbers and the value is written back the way the unit writes it.
+#
+# `/washer/vs/0` also carries a `detergentLevel`. It disagrees with the token on the one
+# report that has both (1 against 2, issue #9) and nothing says what it counts, so it is
+# not read.
+
+
+def _dose_levels(rep, token: str) -> list[str]:
+    return _hex_pairs(_course_option(rep, f"Supported{token}"))
+
+
+def _dose_specs(capability: str, token: str) -> Spec:
+    def read(rep, _resources):
+        value = str(_course_option(rep, token) or "").zfill(2).lower()
+        return value if value in _dose_levels(rep, token) else None
+
+    def write(value, rep):
+        levels = _dose_levels(rep, token)
+        if value not in levels:
+            raise ValueNotAdvertised(value, levels)
+        return ["course", "vs", "0"], {
+            "x.com.samsung.da.options": [f"{token}_{int(value, 16):X}"]}
+
+    return Spec(capability, HREF_COURSE, read, write,
+                exists=lambda rep, _r: bool(_dose_levels(rep, token)))
+
+
+def _dispenser_switch(capability: str, field: str) -> Spec:
+    """On or off, on the boards that keep that apart from the amount. On the others
+    an amount of none is the only off there is."""
+    return Spec(capability, HREF_WASHER, shared.flag(field),
+                shared.write_flag(["washer", "vs", "0"], field),
+                exists=lambda rep, _r: field in rep)
+
+
+DISPENSERS = (
+    _dispenser_switch("localthings_auto_detergent", "x.com.samsung.da.autoDetergentEnabled"),
+    _dose_specs("localthings_detergent_level", "DetergentLevelCtrl"),
+    _dispenser_switch("localthings_auto_softener", "x.com.samsung.da.autoSoftenerEnabled"),
+    _dose_specs("localthings_softener_level", "SoftenerLevelCtrl"),
+)
+
 WASHER = Registry(
     name="washer",
     device_class="other",
@@ -178,6 +264,7 @@ WASHER = Registry(
         *shared.CYCLE_CONTROL,
         *shared.WATER_METER,
         *WASH_CYCLE,
+        *DISPENSERS,
         *DRUM_CLEAN,
         *shared.SOUND,
         Spec("localthings_wash_temperature", HREF_WASHER,
@@ -682,6 +769,15 @@ REFRIGERATOR = Registry(
              shared.flag("x.com.samsung.da.iceMaker"),
              shared.write_flag(["icemaker", "status", "vs", "0"],
                                "x.com.samsung.da.iceMaker")),
+        # The door that opens itself when touched or asked. `On` lets it; it does not
+        # open anything. Gated on the field because the resource is on units without
+        # the feature too — all three refrigerators here report it holding only
+        # `ado.soundcontrol` — and an ungated switch wrote to nothing.
+        Spec("localthings_auto_door", "/status/lock/vs/0",
+             shared.flag("x.com.samsung.da.ado.devicecontrol"),
+             shared.write_flag(["status", "lock", "vs", "0"],
+                               "x.com.samsung.da.ado.devicecontrol"),
+             exists=lambda rep, _r: "x.com.samsung.da.ado.devicecontrol" in rep),
         Spec("localthings_autofill", "/autofill/vs/0",
              shared.flag("x.com.samsung.da.autofill"),
              shared.write_flag(["autofill", "vs", "0"],

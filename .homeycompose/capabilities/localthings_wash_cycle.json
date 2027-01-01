@@ -5,8 +5,8 @@
     "ko": "세탁 코스"
   },
   "getable": true,
-  "setable": false,
-  "uiComponent": "sensor",
+  "setable": true,
+  "uiComponent": "picker",
   "icon": "/assets/capabilities/mdi-washing-machine.svg",
   "values": [
     {

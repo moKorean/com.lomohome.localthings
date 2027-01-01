@@ -22,7 +22,9 @@
     "probe_legacy_bridge": "{host} is a Samsung appliance, but it uses the older local interface (a bridge on port 8888) that this app does not support yet. Models from roughly 2018 to 2022 use it. If you have one and would like it supported, say so on the app's community thread — the work needs somebody with the hardware to test against.",
     "probe_handshake_refused": "The appliance at {host} would not start a connection. That normally means it is still holding the previous one — wait a minute or two and try again.",
     "probe_certificate_refused": "The appliance at {host} connected but then answered nothing, which is what it does when it will not accept the client certificate. Issue a fresh one in Settings → Apps → SmartThings Local and try again.",
-    "probe_owner_key_required": "The appliance at {host} accepts only its own owner key, not the certificate this app uses. Televisions, soundbars, Family Hub refrigerators and some LCD ovens and washer-dryers work this way, and this app cannot connect to them yet. Issuing a new certificate will not help."
+    "probe_owner_key_required": "The appliance at {host} accepts only its own owner key, not the certificate this app uses. Televisions, soundbars, Family Hub refrigerators and some LCD ovens and washer-dryers work this way, and this app cannot connect to them yet. Issuing a new certificate will not help.",
+    "cycles_not_listed": "This appliance does not list the cycles it accepts, so {capability} cannot be chosen from here. Choose it on the appliance.",
+    "not_kept": "The appliance accepted {capability} = {value} and then did not change. Check that Smart Control is on and that no cycle is running. If it still happens, this model only follows its own panel."
   },
   "timeline": {
     "localthings_ac_mode": "**{name}**: mode {previous} → {value}",

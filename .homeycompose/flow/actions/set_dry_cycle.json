@@ -1,0 +1,433 @@
+{
+  "title": {
+    "en": "Set Dry cycle",
+    "ko": "건조 코스 설정"
+  },
+  "titleFormatted": {
+    "en": "Set Dry cycle to [[value]]",
+    "ko": "건조 코스 설정: [[value]]"
+  },
+  "hint": {
+    "en": "Fails the Flow if the appliance refuses the change, rather than reporting a success it did not achieve.",
+    "ko": "가전이 변경을 거부하면 플로우를 실패로 처리합니다. 이루지 못한 성공을 보고하지 않습니다."
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=appliance&capabilities=localthings_dry_cycle"
+    },
+    {
+      "name": "value",
+      "type": "dropdown",
+      "values": [
+        {
+          "id": "01",
+          "title": {
+            "en": "Normal",
+            "ko": "표준건조"
+          }
+        },
+        {
+          "id": "02",
+          "title": {
+            "en": "AI Dry",
+            "ko": "AI 맞춤건조"
+          }
+        },
+        {
+          "id": "03",
+          "title": {
+            "en": "Super Speed",
+            "ko": "쾌속건조"
+          }
+        },
+        {
+          "id": "05",
+          "title": {
+            "en": "Bedding",
+            "ko": "이불"
+          }
+        },
+        {
+          "id": "06",
+          "title": {
+            "en": "Time dry",
+            "ko": "시간건조"
+          }
+        },
+        {
+          "id": "07",
+          "title": {
+            "en": "Delicates",
+            "ko": "섬세의류"
+          }
+        },
+        {
+          "id": "09",
+          "title": {
+            "en": "Shirts",
+            "ko": "셔츠"
+          }
+        },
+        {
+          "id": "0b",
+          "title": {
+            "en": "Padding Care",
+            "ko": "패딩케어"
+          }
+        },
+        {
+          "id": "0c",
+          "title": {
+            "en": "Outdoor Water-Repellent Care",
+            "ko": "아웃도어발수케어"
+          }
+        },
+        {
+          "id": "0e",
+          "title": {
+            "en": "Towels",
+            "ko": "타월"
+          }
+        },
+        {
+          "id": "0f",
+          "title": {
+            "en": "Wool",
+            "ko": "울"
+          }
+        },
+        {
+          "id": "11",
+          "title": {
+            "en": "Cool air",
+            "ko": "송풍건조"
+          }
+        },
+        {
+          "id": "16",
+          "title": {
+            "en": "Cotton",
+            "ko": "면의류"
+          }
+        },
+        {
+          "id": "17",
+          "title": {
+            "en": "Super Speed",
+            "ko": "쾌속건조"
+          }
+        },
+        {
+          "id": "18",
+          "title": {
+            "en": "Synthetics",
+            "ko": "합성섬유"
+          }
+        },
+        {
+          "id": "19",
+          "title": {
+            "en": "Delicates",
+            "ko": "섬세의류"
+          }
+        },
+        {
+          "id": "1a",
+          "title": {
+            "en": "Wool",
+            "ko": "울"
+          }
+        },
+        {
+          "id": "1b",
+          "title": {
+            "en": "Bedding",
+            "ko": "이불"
+          }
+        },
+        {
+          "id": "1c",
+          "title": {
+            "en": "Shirts",
+            "ko": "셔츠"
+          }
+        },
+        {
+          "id": "1d",
+          "title": {
+            "en": "Towels",
+            "ko": "타월"
+          }
+        },
+        {
+          "id": "1e",
+          "title": {
+            "en": "Outdoor",
+            "ko": "아웃도어"
+          }
+        },
+        {
+          "id": "1f",
+          "title": {
+            "en": "Mixed load",
+            "ko": "혼합"
+          }
+        },
+        {
+          "id": "20",
+          "title": {
+            "en": "Iron dry",
+            "ko": "다림질건조"
+          }
+        },
+        {
+          "id": "21",
+          "title": {
+            "en": "Hygiene Care",
+            "ko": "살균건조"
+          }
+        },
+        {
+          "id": "22",
+          "title": {
+            "en": "Silent Dry",
+            "ko": "조용히 건조"
+          }
+        },
+        {
+          "id": "23",
+          "title": {
+            "en": "Quick Dry 35'",
+            "ko": "쾌속건조 35분"
+          }
+        },
+        {
+          "id": "24",
+          "title": {
+            "en": "Cool air",
+            "ko": "송풍건조"
+          }
+        },
+        {
+          "id": "25",
+          "title": {
+            "en": "Warm air",
+            "ko": "온풍건조"
+          }
+        },
+        {
+          "id": "26",
+          "title": {
+            "en": "Air wash",
+            "ko": "송풍"
+          }
+        },
+        {
+          "id": "27",
+          "title": {
+            "en": "Time dry",
+            "ko": "시간건조"
+          }
+        },
+        {
+          "id": "28",
+          "title": {
+            "en": "Interior Hot Air Sanitize",
+            "ko": "열풍내부살균"
+          }
+        },
+        {
+          "id": "29",
+          "title": {
+            "en": "AI Dry",
+            "ko": "AI 맞춤건조"
+          }
+        },
+        {
+          "id": "2a",
+          "title": {
+            "en": "Hygiene Care+",
+            "ko": "살균건조+"
+          }
+        },
+        {
+          "id": "2b",
+          "title": {
+            "en": "Self Tub Dry",
+            "ko": "통 건조"
+          }
+        },
+        {
+          "id": "2e",
+          "title": {
+            "en": "Eco Normal",
+            "ko": "에코 표준건조"
+          }
+        },
+        {
+          "id": "2f",
+          "title": {
+            "en": "Heavy Duty",
+            "ko": "강력건조"
+          }
+        },
+        {
+          "id": "30",
+          "title": {
+            "en": "Activewear",
+            "ko": "피트니스"
+          }
+        },
+        {
+          "id": "32",
+          "title": {
+            "en": "Perm Press",
+            "ko": "구김방지"
+          }
+        },
+        {
+          "id": "33",
+          "title": {
+            "en": "Steam Sanitize+",
+            "ko": "스팀살균+"
+          }
+        },
+        {
+          "id": "34",
+          "title": {
+            "en": "Steam Refresh",
+            "ko": "스팀 리프레시"
+          }
+        },
+        {
+          "id": "35",
+          "title": {
+            "en": "Wrinkle Away",
+            "ko": "구김 방지"
+          }
+        },
+        {
+          "id": "36",
+          "title": {
+            "en": "Air Fluff",
+            "ko": "송풍"
+          }
+        },
+        {
+          "id": "37",
+          "title": {
+            "en": "Blouses",
+            "ko": "블라우스"
+          }
+        },
+        {
+          "id": "38",
+          "title": {
+            "en": "Iron dry",
+            "ko": "다림질건조"
+          }
+        },
+        {
+          "id": "39",
+          "title": {
+            "en": "Room Dehumidify",
+            "ko": "공간제습"
+          }
+        },
+        {
+          "id": "3a",
+          "title": {
+            "en": "Hygiene Care",
+            "ko": "살균건조"
+          }
+        },
+        {
+          "id": "3b",
+          "title": {
+            "en": "Bedding/Dust Off",
+            "ko": "이불/먼지털기"
+          }
+        },
+        {
+          "id": "3c",
+          "title": {
+            "en": "Activewear",
+            "ko": "피트니스"
+          }
+        },
+        {
+          "id": "3d",
+          "title": {
+            "en": "Denim",
+            "ko": "데님"
+          }
+        },
+        {
+          "id": "3e",
+          "title": {
+            "en": "Small Load",
+            "ko": "소량 세탁"
+          }
+        },
+        {
+          "id": "42",
+          "title": {
+            "en": "Refresh",
+            "ko": "리프레시"
+          }
+        },
+        {
+          "id": "43",
+          "title": {
+            "en": "Shirts",
+            "ko": "셔츠"
+          }
+        },
+        {
+          "id": "44",
+          "title": {
+            "en": "Quick Dry",
+            "ko": "쾌속건조"
+          }
+        },
+        {
+          "id": "47",
+          "title": {
+            "en": "Pet Care Dry",
+            "ko": "펫케어 건조"
+          }
+        },
+        {
+          "id": "4c",
+          "title": {
+            "en": "Air Refresh",
+            "ko": "에어 리프레시"
+          }
+        },
+        {
+          "id": "4e",
+          "title": {
+            "en": "Self Dry",
+            "ko": "자체 건조"
+          }
+        },
+        {
+          "id": "51",
+          "title": {
+            "en": "Eco Cotton",
+            "ko": "에코 면"
+          }
+        },
+        {
+          "id": "53",
+          "title": {
+            "en": "AI Dry+",
+            "ko": "AI 맞춤건조+"
+          }
+        }
+      ]
+    }
+  ]
+}

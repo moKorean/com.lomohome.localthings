@@ -5,8 +5,8 @@
     "ko": "건조 코스"
   },
   "getable": true,
-  "setable": false,
-  "uiComponent": "sensor",
+  "setable": true,
+  "uiComponent": "picker",
   "icon": "/assets/capabilities/mdi-tumble-dryer.svg",
   "values": [
     {
