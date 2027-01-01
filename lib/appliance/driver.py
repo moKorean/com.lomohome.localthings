@@ -637,6 +637,11 @@ class ApplianceDriver(driver.Driver):
                         "host": host,
                         "port": port,
                         "reason": str(exc)[:200],
+                        # Named only where the cause is certain and is not "this is
+                        # some other vendor's device", which most of these are.
+                        "message": i18n.translate(exc.error_key, language, **exc.params)
+                        if getattr(exc, "error_key", "") in probe.NAMED_IN_DISCOVERY
+                        else None,
                         **await self._vendor_hint(host),
                     })
                     continue

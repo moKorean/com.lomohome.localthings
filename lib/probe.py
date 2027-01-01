@@ -11,10 +11,15 @@ from smartthings_local.protocol.dtls_session import DtlsCoapSession
 from .const import (
     DTLS_LOCAL_PORT_BASES,
     LIVENESS_PROBE_TIMEOUT_S,
+    MULTICAST_SECURE_PORT,
+    PLAINTEXT_PORTS,
+    PLAINTEXT_RETRIES,
+    PLAINTEXT_TIMEOUT_S,
     PREFERRED_PROBE_PORTS,
     PROBE_GET_TIMEOUT_S,
     PROBE_PORT_RANGE,
 )
+from .owner_key import OwnerKey, session_credentials
 from .resources import parse_device0, read_serial
 
 # Fatal alerts the appliance sends when it is reading our plaintext handshake
@@ -73,11 +78,83 @@ _ERR_NO_DTLS = "error.probe_no_dtls_server"
 _ERR_HANDSHAKE = "error.probe_handshake_refused"
 _ERR_CERTIFICATE = "error.probe_certificate_refused"
 _ERR_LEGACY_BRIDGE = "error.probe_legacy_bridge"
+_ERR_OWNER_KEY = "error.probe_owner_key_required"
+
+# Failures worth spelling out for an address the user did not ask about.
+NAMED_IN_DISCOVERY = frozenset({_ERR_OWNER_KEY})
 
 # Samsung's 2018-2022 appliances serve no OCF at all — a small token-authenticated
 # REST bridge on this TCP port instead, and nothing on the DTLS range. See
 # docs/BACKLOG.md for what porting it would take; this app does not speak it.
 LEGACY_BRIDGE_PORT = 8888
+
+
+def advertised_ports(host: str) -> list[int]:
+    """Secure ports `host` names in its own unauthenticated directory, or [].
+
+    Never raises: this is a better first guess, not a requirement, and an appliance
+    that does not answer is looked for exactly as it was before this existed. 5684 is
+    kept but sorted last, see MULTICAST_SECURE_PORT.
+    """
+    for plaintext_port in PLAINTEXT_PORTS:
+        try:
+            from smartthings_local.protocol.ocf_discovery import (
+                discover_ocf_secure_ports,
+            )
+
+            found = discover_ocf_secure_ports(
+                host, discovery_port=plaintext_port,
+                timeout=PLAINTEXT_TIMEOUT_S, retries=PLAINTEXT_RETRIES).ports
+        except Exception:
+            continue
+        if found:
+            return sorted(dict.fromkeys(found), key=lambda p: p == MULTICAST_SECURE_PORT)
+    return []
+
+
+def moved_ports(host: str, current: int) -> list[int]:
+    """Secure ports `host` now advertises in place of `current`, or [].
+
+    Empty while `current` is still advertised. The appliance is then saying it has not
+    moved, and whatever is failing is not the port.
+    """
+    advertised = advertised_ports(host)
+    if current in advertised:
+        return []
+    return [port for port in advertised if port != MULTICAST_SECURE_PORT]
+
+
+# Bits of `/oic/sec/doxm`'s `sct`, the credential types an appliance supports.
+_SCT_PSK = 0x1
+_SCT_CERTIFICATE = 0x8
+
+
+def needs_owner_key(host: str) -> bool:
+    """Whether `host` says it takes a pre-shared key and no certificate.
+
+    Asked only once a connection has failed, and only to name the failure. It is read
+    without authenticating, so it is a hint rather than proof; but every appliance the
+    reference has seen report the key bit alone refused every certificate, and telling
+    its owner to issue a fresh one sends them round in a circle.
+    """
+    for plaintext_port in PLAINTEXT_PORTS:
+        try:
+            from smartthings_local.protocol.ocf_discovery import (
+                read_plaintext_ocf_resource,
+            )
+
+            result = read_plaintext_ocf_resource(
+                host, "/oic/sec/doxm", port=plaintext_port,
+                timeout=PLAINTEXT_TIMEOUT_S, retries=PLAINTEXT_RETRIES)
+            body = cbor2.loads(result.payload) if result.successful else None
+        except Exception:
+            continue
+        if not isinstance(body, dict):
+            continue
+        sct = body.get("sct")
+        return (isinstance(sct, int) and bool(sct & _SCT_PSK)
+                and not sct & _SCT_CERTIFICATE)
+    return False
 
 
 def legacy_bridge_open(host: str, timeout: float = LIVENESS_PROBE_TIMEOUT_S) -> bool:
@@ -284,20 +361,17 @@ def _no_port_failure(host: str, fallback_key: str, detail: str) -> ProbeFailure:
     return ProbeFailure(fallback_key, host=host, detail=detail)
 
 
-def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str) -> dict:
+def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
+          owner_key: OwnerKey | None = None) -> dict:
     """Find the live port and read /device/0. Blocking; run in an executor.
 
     Returns {port, serial, resources, device_types}. Raises ConnectionError when no
-    port in the range answers.
+    port answers.
+
+    The port the appliance names itself goes first. The fixed range is swept after it,
+    and only if no session came up on that port: an appliance that completed a
+    handshake has been found, and trying eight more ports would not change its answer.
     """
-    nominated, rescued = sweep_ports(host)
-    candidates = nominated + rescued
-    if not candidates:
-        raise _no_port_failure(
-            host, _ERR_NO_RESPONSE,
-            f"No live DTLS port on {host} in "
-            f"{PROBE_PORT_RANGE[0]}-{PROBE_PORT_RANGE[-1]}",
-        )
 
     def attempt_once(port: int, source_attempt: int) -> dict:
         session = None
@@ -305,8 +379,7 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str) -> dict:
             session = DtlsCoapSession(
                 host,
                 port,
-                cert_pem=leaf_cert_pem,
-                key_pem=leaf_key_pem,
+                **session_credentials(leaf_cert_pem, leaf_key_pem, owner_key),
                 local_port=local_source_port(host, source_attempt),
             )
             session.connect()
@@ -334,7 +407,24 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str) -> dict:
     last_error = None
     unreachable = 0
     answered: set[int] = set()
-    for port in candidates:
+    advertised = advertised_ports(host)
+    named = [port for port in advertised if port != MULTICAST_SECURE_PORT]
+    rescued: list[int] = []
+
+    def candidates():
+        nonlocal rescued
+        yield from named
+        if answered:
+            return
+        nominated, rescued = sweep_ports(host)
+        yield from (p for p in nominated + rescued if p not in named)
+        # Last, and not instead: a board names it whatever its real port is.
+        if MULTICAST_SECURE_PORT in advertised and not answered:
+            yield MULTICAST_SECURE_PORT
+
+    tried = 0
+    for port in candidates():
+        tried += 1
         # Confirm the port before paying for a handshake, and only when it is
         # about to be tried — probing them all up front would charge the common
         # case, where the first candidate is the historically correct port and
@@ -359,6 +449,20 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str) -> dict:
                 last_error = exc
                 if not peer_holds_stale_session(exc):
                     break
+    if not tried:
+        raise _no_port_failure(
+            host, _ERR_NO_RESPONSE,
+            f"No live DTLS port on {host} in "
+            f"{PROBE_PORT_RANGE[0]}-{PROBE_PORT_RANGE[-1]}, and none advertised",
+        )
+    # Skipped for a host that showed no sign of life: asking costs five of the thirty
+    # seconds the pairing view allows. A television advertises no port and still counts.
+    alive = bool(advertised) or last_error is not None
+    if owner_key is None and alive and needs_owner_key(host):
+        raise ProbeFailure(
+            _ERR_OWNER_KEY, host=host,
+            detail=f"{host} accepts a pre-shared owner key and no certificate "
+                   f"(advertised {advertised}): {last_error}")
     if last_error is None and unreachable:
         raise _no_port_failure(
             host, _ERR_NO_DTLS,

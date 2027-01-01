@@ -504,6 +504,17 @@ answers none is a different case, and the living-room air conditioner here
                 # put protocol internals on a tile for something self-healing.
                 if self._failures >= UNAVAILABLE_AFTER_FAILURES:
                     await self.set_unavailable(self._unavailable_reason(exc))
+                # Asked on every failure, not once like the search below: the port
+                # moves with a power cycle, so an appliance that comes back after a
+                # day unplugged is on a new one long after the third failure.
+                try:
+                    if await self._follow_moved_port():
+                        delay = 1.0
+                        self._failures = 0
+                        await asyncio.sleep(delay)
+                        continue
+                except Exception as move_error:
+                    self.log(f"looking for a moved port failed: {move_error}")
                 # Repeated failure is what a DHCP move looks like from here, so
                 # search for the appliance by serial before settling into backoff.
                 if self._failures == RELOCATE_AFTER_FAILURES:
@@ -655,6 +666,46 @@ answers none is a different case, and the living-room air conditioner here
                 await result
         except Exception as exc:
             self.log(f"updating settings failed: {exc}")
+
+    # (host, advertised ports) last found to belong to some other appliance.
+    _not_ours = None
+
+    async def _follow_moved_port(self) -> bool:
+        """Re-point at this address's new secure port, if it advertises one.
+
+        The port is assigned by the appliance's kernel at boot. Inside the fixed range
+        it is stable enough to have gone unnoticed; outside it the stored port goes
+        stale at the first power cut (issue #14). Costs two small datagrams when
+        nothing has moved, and the serial still has to match before anything changes:
+        the address may have been handed to a different appliance meanwhile.
+        """
+        if not self._identity_is_verifiable():
+            return False
+        loop = asyncio.get_running_loop()
+        moved = await loop.run_in_executor(None, probe.moved_ports, self._host, self._port)
+        # Another appliance has this address and was asked already. Asking again would
+        # knock its own session over on every failed poll, since the source port is
+        # chosen by host and a paired neighbour is using it.
+        if not moved:
+            self._not_ours = None       # whoever it was has gone
+            return False
+        if (self._host, moved) == self._not_ours:
+            return False
+        cert_pem = await compat.setting_get(self.homey, SETTING_LEAF_CERT)
+        key_pem = await compat.setting_get(self.homey, SETTING_LEAF_KEY)
+        if not cert_pem or not key_pem:
+            return False
+        self.log(f"{self._host} now advertises {moved} instead of {self._port}")
+        # The probe binds the source port this session is pinned to.
+        await self._session.close()
+        result = await loop.run_in_executor(
+            None, probe.probe, self._host, cert_pem, key_pem)
+        if str(result["serial"]) != self._serial:
+            self.log(f"{self._host} is a different appliance now; not following it")
+            self._not_ours = (self._host, moved)
+            return False
+        await self.move_to(self._host, result["port"])
+        return True
 
     async def _relocate(self) -> bool:
         """Find this appliance again after its address changed.

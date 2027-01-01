@@ -13,6 +13,7 @@ import cbor2
 from smartthings_local.protocol.dtls_session import DtlsCoapSession
 
 from .const import DTLS_LOCAL_PORT_BASES, PROBE_GET_TIMEOUT_S
+from .owner_key import OwnerKey, session_credentials
 from .probe import local_source_port, peer_holds_stale_session
 from .resources import parse_device0
 
@@ -21,11 +22,12 @@ class Session:
     """One sustained DTLS-CoAP session to one appliance."""
 
     def __init__(self, host: str, port: int, cert_pem: str, key_pem: str, log=print,
-                 on_notification=None):
+                 on_notification=None, owner_key: OwnerKey | None = None):
         self._host = host
         self._port = port
         self._cert_pem = cert_pem
         self._key_pem = key_pem
+        self._owner_key = owner_key
         self._log = log
         self._session = None
         self._lock = asyncio.Lock()
@@ -69,8 +71,7 @@ class Session:
             session = DtlsCoapSession(
                 self._host,
                 self._port,
-                cert_pem=self._cert_pem,
-                key_pem=self._key_pem,
+                **session_credentials(self._cert_pem, self._key_pem, self._owner_key),
                 local_port=local_port,
                 on_notification=self._dispatch,
             )

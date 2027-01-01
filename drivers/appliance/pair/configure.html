@@ -447,6 +447,7 @@
     var lines = others.map(function (o) {
       // 'is_samsung: false' means "not in our OUI list", which is not the same as
       // "not Samsung" — the list cannot be complete, so the wording hedges.
+      if (o.message) return o.message;
       if (o.is_samsung === true) return t('otherSamsung', o.host);
       if (o.oui) return t('otherUnknown', o.host, o.oui);
       return t('otherNoMac', o.host);

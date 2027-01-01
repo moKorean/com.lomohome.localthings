@@ -19,7 +19,7 @@ homey app validate --level publish
 
 `uv run` re-syncs the venv from `pyproject.toml` and will drop `ruff`/`pytest` if
 they were installed by hand. Restore them the way CI does:
-`uv pip install 'smartthings-local>=0.1.2' pytest ruff`.
+`uv pip install 'smartthings-local>=0.1.32' pytest ruff`.
 
 ## The rule that matters most: measure, don't infer
 

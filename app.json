@@ -7,7 +7,7 @@
   "runtime": "python",
   "pythonVersion": "3.14",
   "pythonPackages": [
-    "smartthings-local>=0.1.8"
+    "smartthings-local>=0.1.32"
   ],
   "platforms": [
     "local"

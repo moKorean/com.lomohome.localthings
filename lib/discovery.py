@@ -13,12 +13,17 @@ and closed ports both drop out and there are no false positives to chase with
 expensive handshakes.
 
 Measured on a real /24: 2286 host/port pairs in about 15s.
+
+That finds only appliances whose DTLS port is in the fixed range. One that listens
+somewhere else is found by the question every OCF device answers in the clear, where
+its directory is, and `probe` then asks it for the port.
 """
 
 import asyncio
+import contextlib
 import socket
 
-from .const import PROBE_PORT_RANGE
+from .const import PLAINTEXT_PORTS, PROBE_PORT_RANGE
 
 REPLY_TIMEOUT_S = 1.0
 CONCURRENCY = 192
@@ -65,13 +70,58 @@ async def _probe(host: str, port: int, sem: asyncio.Semaphore, timeout: float):
             sock.close()
 
 
+# CoAP GET /oic/res?rt=oic.r.doxm, confirmable. The filter keeps the answer to one
+# small datagram. Uri-Path is option 11 and Uri-Query option 15.
+_DIRECTORY_REQUEST = (
+    b"\x41\x01\x4c\x54\x4c"
+    b"\xb3oic\x03res"
+    b"\x4d\x01rt=oic.r.doxm"
+)
+_COAP_CONTENT = 0x45
+
+
+def _is_ocf_directory(datagram: bytes) -> bool:
+    """A 2.05 that talks about OCF resources. Other things on a home network listen
+    on the CoAP port too, and each one let through costs a full round of probing."""
+    return len(datagram) > 4 and datagram[1] == _COAP_CONTENT and b"oic" in datagram
+
+
+async def _ask_directory(host: str, sem: asyncio.Semaphore, timeout: float):
+    """(host, plaintext port) if an OCF device answers there, else None."""
+    port = PLAINTEXT_PORTS[0]
+    async with sem:
+        loop = asyncio.get_running_loop()
+        # Not connected: these stacks may answer from a port other than the one asked,
+        # and a connected socket would drop that answer.
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setblocking(False)
+        try:
+            for _attempt in range(2):
+                await loop.sock_sendto(sock, _DIRECTORY_REQUEST, (host, port))
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout(timeout):
+                        while True:
+                            data, peer = await loop.sock_recvfrom(sock, 2048)
+                            # A bare acknowledgement: the answer itself follows.
+                            if peer[0] == host and data[1:2] != b"\x00":
+                                return (host, port) if _is_ocf_directory(data) else None
+            return None
+        except OSError:
+            return None
+        finally:
+            sock.close()
+
+
 async def sweep(
     subnet: str | None = None,
     ports=None,
     timeout: float = REPLY_TIMEOUT_S,
     skip=(),
 ) -> list[tuple[str, int]]:
-    """Addresses on `subnet` that answered on a DTLS port, lowest host first.
+    """Addresses on `subnet` that answered, lowest host first.
+
+    The port is the one that answered, which for a host found through its directory is
+    the plaintext one. Callers identify the host and take the port from that.
 
     `skip` drops addresses that need no probing — Homey's own address, and hosts
     already paired.
@@ -87,7 +137,9 @@ async def sweep(
         if f"{base}.{n}" not in excluded
     ]
     results = await asyncio.gather(
-        *(_probe(host, port, sem, timeout) for host, port in targets)
+        *(_probe(host, port, sem, timeout) for host, port in targets),
+        *(_ask_directory(host, sem, timeout)
+          for host in dict.fromkeys(host for host, _port in targets)),
     )
 
     # One entry per host: a device answering on two ports is still one appliance,

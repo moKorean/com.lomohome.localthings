@@ -14,7 +14,11 @@ authors = [{ name = "Geunwon Mo", email = "mokorean@gmail.com" }]
 # what Homey actually installs. Kept in sync here so local dev and tests can
 # `pip install -e .` and import the same versions.
 #
-# The 0.1.8 floor is load-bearing rather than housekeeping: it fixes blockwise
+# The 0.1.32 floor is what the reference pins. The port an appliance advertises is read
+# with `ocf_discovery` (0.1.18), and the owner key in lib/owner_key.py needs the
+# library's own DTLS client to carry an identity with a zero byte in it.
+#
+# The earlier 0.1.8 floor was load-bearing rather than housekeeping: it fixes blockwise
 # OBSERVE corruption, where a multi-block resource could arrive truncated or with
 # its blocks out of order (upstream #377, the likely cause of the `poll cbor decode`
 # errors reported against `/mode/vs/0` in #361). This app takes every appliance
@@ -26,7 +30,7 @@ authors = [{ name = "Geunwon Mo", email = "mokorean@gmail.com" }]
 # production was resolving something newer at install time, but it meant local runs
 # tested against an older library than users get.
 dependencies = [
-    "smartthings-local>=0.1.8",
+    "smartthings-local>=0.1.32",
 ]
 
 [project.optional-dependencies]

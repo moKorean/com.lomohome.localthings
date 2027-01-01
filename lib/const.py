@@ -41,6 +41,24 @@ PROBE_PORT_RANGE = list(range(49152, 49161))
 # in the range looks live, these are tried first.
 PREFERRED_PROBE_PORTS = [49154, 49155]
 
+# Where an appliance answers unauthenticated CoAP, and so says which port its secure
+# server is on. That port is assigned by the appliance's kernel and need not be in the
+# range above: one user's refrigerator listens on 35812 and their oven on 49249, with
+# 49152-49160 closed on both (issue #14). It also moves across a power cycle.
+#
+# Asked one after the other, never together: the reference measured two concurrent
+# blockwise reads corrupting each other on a dishwasher, 10 malformed answers in 12.
+PLAINTEXT_PORTS = (5683, 49153)
+
+# Retries matter here and the budget barely does. With one retry a lost datagram cost
+# the reference a run in five; with two it was answered every time, in 0.1-0.6s.
+PLAINTEXT_TIMEOUT_S = 2.5
+PLAINTEXT_RETRIES = 2
+
+# The OCF multicast port. It answers on every board whatever its real endpoint is, so
+# an appliance naming it has named nothing, and it is only ever tried last.
+MULTICAST_SECURE_PORT = 5684
+
 # Per-port timeout for the cheap UDP liveness sweep. Closed ports return an
 # ICMP port-unreachable almost immediately; a live-but-silent port is only
 # detected by this timeout elapsing, so keep it short.

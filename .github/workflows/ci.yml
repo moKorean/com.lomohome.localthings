@@ -18,7 +18,7 @@ jobs:
       - name: Install
         run: |
           uv venv --python 3.14
-          uv pip install 'smartthings-local>=0.1.1' pytest ruff
+          uv pip install 'smartthings-local>=0.1.32' pytest ruff
 
       - name: Lint
         run: uv run ruff check . --exclude python_packages
