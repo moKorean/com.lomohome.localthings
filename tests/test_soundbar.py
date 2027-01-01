@@ -699,12 +699,11 @@ def test_a_caller_in_a_hurry_does_not_try_every_port(av, monkeypatch):
 
     async def steps(device):
         appliance.handshake = handshake
-        assert await device._follow_moved_port(within=0.05) is False
+        soon = time.monotonic() + 0.05
+        assert await device._follow_moved_port(within=1, until=soon) is False
         assert tried == [41000]
-        assert await device._follow_moved_port(within=0.05) is False
-        assert tried == [41000, 41001], "the same one came first again"
         assert await device._follow_moved_port() is False
-        assert tried == [41000, 41001, 41000, 41001]
+        assert tried == [41000, 41000, 41001]
 
     run(av, appliance, steps)
 

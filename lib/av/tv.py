@@ -239,7 +239,7 @@ class TvDevice(AvDevice):
             if on is None and (
                     PORT_CHECK_AFTER_S < time.monotonic() - began < PORT_CHECK_UNTIL_S):
                 # Ahead of the question: on a port that is gone that takes HANDSHAKE_S.
-                await self._follow_moved_port(within=PORT_CHECK_S)
+                await self._follow_moved_port(within=PORT_CHECK_S, until=began + WAKE_S)
             on, trouble = await self._look()
             if not on and time.monotonic() - began > WAKE_S - LOOK_AGAIN_S:
                 if trouble is not None:

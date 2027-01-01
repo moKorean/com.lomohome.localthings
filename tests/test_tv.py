@@ -499,9 +499,12 @@ def test_a_helper_that_refuses_the_key_does_not_take_the_port(air, monkeypatch):
     run(steps)
 
 
-@pytest.mark.parametrize("up_after,checks", [(0, 1), (15, 2)])
+@pytest.mark.parametrize("up_after,checks,first", [
+    (0, 1, []), (15, 2, []),
+    (0, 1, [40000]),        # something else there, silent until the handshake runs out
+])
 def test_a_tv_back_on_another_port_is_found_while_it_is_turned_on(
-        air, monkeypatch, up_after, checks):
+        air, monkeypatch, up_after, checks, first):
     """In the proportions of the real thing: a port that is gone costs a whole handshake."""
     from lib.av import search
     from lib.av import tv as module
@@ -529,7 +532,7 @@ def test_a_tv_back_on_another_port_is_found_while_it_is_turned_on(
         unit.handshake = handshake
         await device._session.close()
         monkeypatch.setattr(search, "moved", lambda host, port, quick=False: (
-            time.sleep(search.SCAN_S / 25) or hurried.append(quick) or [40123] * up()))
+            time.sleep(search.SCAN_S / 25) or hurried.append(quick) or [*first, 40123] * up()))
         await device._write("onoff", True)
         assert device.store["port"] == 40123 and hurried == [True] * checks
 

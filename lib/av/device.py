@@ -44,7 +44,6 @@ class AvDevice(ApplianceDevice):
     _search_after = 0.0
     _gone_since: float | None = None
     _searching: asyncio.Task | None = None
-    _wrong: frozenset = frozenset()     # ports that were tried and were not it
 
     async def on_init(self) -> None:
         self._stop_search = threading.Event()
@@ -80,15 +79,16 @@ class AvDevice(ApplianceDevice):
         # It answered. A poll that shows a dark TV as off does not get here.
         self._searches, self._search_after, self._gone_since = 0, 0.0, None
 
-    async def _follow_moved_port(self, within: float | None = None) -> bool:
+    async def _follow_moved_port(self, within: float | None = None,
+                                 until: float | None = None) -> bool:
         """Re-point at the port the device listens on now, if that one takes its key.
 
         The appliances' way asks only for an advertised port, which these do not have,
-        and probes everything, which a turn-on cannot wait for. `within` is for a caller
-        in a hurry. Anyone else may start a search of every port, which goes on by itself.
+        and probes everything, which a turn-on cannot wait for. A caller in a hurry says
+        how long the looking may take, and until when a port that was found may still be
+        tried. Anyone else may start a search of every port, which goes on by itself.
         """
         host, port = self._host, self._port
-        until = None if within is None else time.monotonic() + within
         try:
             async with asyncio.timeout(within):
                 moved = await asyncio.get_running_loop().run_in_executor(
@@ -106,7 +106,7 @@ class AvDevice(ApplianceDevice):
         """Also for Repair, which has to have the last word: it waits for a port that is
         being tried, and whoever finds one after it does not use it."""
         async with self._moving:
-            self._not_ours, self._wrong = None, frozenset()
+            self._not_ours = None
             await super().move_to(host, port)
 
     async def _try_ports(self, host: str, before: int, ports: list[int],
@@ -114,8 +114,7 @@ class AvDevice(ApplianceDevice):
         """Move to the one of `ports` that takes the key and is this device, if any.
 
         Each is asked over a connection of its own. The device keeps the port it has, in
-        the store too, until another one has proved right. None but the first is begun
-        after `until`, so the next time starts with those that were left out.
+        the store too, until another one has proved right.
         """
         async with self._moving:
             if (host, before) != (self._host, self._port):
@@ -126,14 +125,12 @@ class AvDevice(ApplianceDevice):
             right, refused = None, 0
             # The source port is the same, so the two cannot be open at once.
             async with self._session.closed():
-                for index, port in enumerate(sorted(ports, key=self._wrong.__contains__)):
-                    if index and until is not None and time.monotonic() > until:
+                for port in ports:
+                    if until is not None and time.monotonic() > until:
                         break
                     try:
-                        # Not cancelled with the poll when the device is removed: a
-                        # handshake goes on in its thread, and has to be closed after.
-                        who = await asyncio.shield(
-                            self._who_is_at(self._make_session(*credentials[:2], port=port)))
+                        who = await self._who_is_at(
+                            self._make_session(*credentials[:2], port=port))
                         if search.same_id(who.get("di"), self._serial):
                             right = port
                             break
@@ -141,9 +138,7 @@ class AvDevice(ApplianceDevice):
                     except Exception as exc:
                         refused += probe.refuses_owner_key(exc)
                         self.log(f"{host}:{port} did not answer: {exc}")
-                    self._wrong |= {port}
             if right is not None:
-                self._wrong = frozenset()
                 await super().move_to(host, right)
                 self.log(f"{host} now answers on {right} instead of {before}")
                 return True
