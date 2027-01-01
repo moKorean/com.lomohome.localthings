@@ -98,6 +98,23 @@ def test_an_appliance_that_answers_the_retry_is_not_one_that_dropped_out(reach, 
     assert ports[0] == ports[1] != ports[2] and not waited
 
 
+def test_one_that_refuses_and_then_goes_silent_did_drop_out(reach, waited):  # noqa: F811
+    """Back on the Wi-Fi it refuses, for the handshake it still holds. The next ordinary
+    one drives it off again."""
+    appliance = reach(Appliance(handshake=_after(_silent, _stale, _silent)))
+    assert probe.probe(HOST, "cert", "key", fragmented=None)["fragmented"] is True
+    assert [_fragmented(kwargs) for _port, kwargs in appliance.built] == [
+        False, False, False, True]
+    assert waited == [probe.FRAGMENTED_SETTLE_S]
+
+
+def test_refusing_the_short_way_is_not_silence(reach):  # noqa: F811
+    reach(Appliance(handshake=_after(_silent, _silent, _stale, _stale)))
+    with pytest.raises(probe.ProbeFailure) as caught:
+        probe.probe(HOST, "cert", "key", fragmented=None)
+    assert caught.value.error_key == "error.probe_handshake_refused"
+
+
 def test_one_that_refuses_every_retry_is_said_to_refuse(reach, waited):  # noqa: F811
     reach(Appliance(handshake=_after(_silent, *[_stale] * 9)))
     with pytest.raises(probe.ProbeFailure) as caught:
