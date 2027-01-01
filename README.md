@@ -15,7 +15,7 @@ there is no cloud round-trip.
 > in certification for a while before it is served. Four air conditioners, an
 > induction cooktop, a range hood and three refrigerators are discovered, paired
 > and controlled on real hardware, with state arriving by CoAP OBSERVE (polling
-> continues as a five-minute safety sweep). All 114 custom capabilities are usable
+> continues as a five-minute safety sweep). All 119 custom capabilities are usable
 > in Flows. The remaining fifteen appliance types are routed and mapped but not
 > verified against hardware. Design notes
 > and measurements are in [`docs/PORTING.md`](docs/PORTING.md); unmapped resources and
@@ -25,7 +25,7 @@ there is no cloud round-trip.
 
 | Layer | Detail |
 |---|---|
-| Transport | DTLS 1.2 on one of UDP `49152-49160`, authenticated with a client certificate |
+| Transport | DTLS 1.2 on the port the appliance names over `5683/udp`, or one of UDP `49152-49160` when it names none, authenticated with a client certificate |
 | Cipher | `ECDHE-ECDSA-AES128-GCM-SHA256` (requires `@SECLEVEL=0`), ciphertext MTU pinned to 1200 |
 | Authentication | A client certificate carrying the identifier published by Samsung's cloud gateway. The appliance checks that identifier, not the signature — so the app issues its own |
 | Protocol | CoAP, with token-stable Block2 transfers and OBSERVE subscriptions |
@@ -57,8 +57,15 @@ work still waits on somebody with the hardware; `docs/BACKLOG.md` has both.
 To check an appliance:
 
 ```sh
-nmap -Pn -sU -p 49152-49160 "$APPLIANCE_IP"
+nmap -Pn -sU -p 5683,49152-49160 "$APPLIANCE_IP"
 ```
+
+`5683` alone is a good sign. Some appliances keep their secure port outside that range, and
+the app asks for it there.
+
+Televisions, soundbars, Family Hub refrigerators and some LCD ovens and washer-dryers
+take a **per-appliance owner key** instead of a certificate. They cannot be connected
+yet, and pairing says so.
 
 The app's **Add device → Search** does the same thing across your whole network, and
 identifies what answers, so you do not need to know any addresses.
@@ -186,11 +193,11 @@ that would mean the same mount failure reaches another setup too.
 
 ## Flow automation
 
-Homey creates Flow cards for **its own built-in capabilities only**. The 114 this app
+Homey creates Flow cards for **its own built-in capabilities only**. The 119 this app
 defines had none, so you could not switch a hood's light from a Flow or raise a
 notification from filter wear.
 
-There are now **180 cards** — 38 actions, 115 conditions, 27 triggers.
+There are now **194 cards** — 47 actions, 120 conditions, 27 triggers.
 
 | Kind | Scope |
 |---|---|
@@ -400,10 +407,10 @@ nothing.
 | **Air conditioner** (`RAC/PRAC/KRAC/CAC/WAC/FAC/CAWW/ARA`) | **Verified on hardware.** Power, target and current temperature, mode, fan, comfort modes, airflow, air purify (not offered on `ARTIK051_PRAC` boards, which report the option and refuse every write), auto clean, the panel display light (on all three encodings boards use for it) and edge lighting with the edge light's brightness and colour temperature (both writable), outdoor temperature, UV, absence power saving, humidity, power, dust, both dust filters with their own wash alarms, sound, Smart Cool Clean state and progress, periodic air sensing with its last grade and what it triggers, an operation state code the appliance reports beside its alarms (52) |
 | **Induction cooktop** (`COOKTOP`) | **Verified on hardware.** Per-burner level, state, residual heat, pan detection and timer, power, child lock, smart control, safety shutoff, active alarm, energy, Bluetooth probe (26). All read-only: this appliance answers 4.05 to every write, measured at the cooktop |
 | **Range hood** (`AHD`) | **Verified on hardware** (AHD-WW-TP1-22). Power, 5-step fan (writable), light on/off and 2-step brightness (writable), auto-ventilation state, filter usage and replacement alarm, air quality and PM10/2.5/1.0, periodic air sensing with its last grade and what it triggers, cumulative energy (18) |
-| **Refrigerator** (`REF`) | **Verified on hardware** (three TP2X_REF_21K Kitchen Fit units — convertible cooling, convertible freezing, fridge-only). Per-compartment current and target temperature (writable), convertible-compartment mode (read-only — the appliance refuses the change remotely, including from Samsung's own app), rapid cool (writable), door, two cumulative energy counters, instantaneous power, self check, firmware, sound settings, **AI Energy Mode** (read-only; of the three units only the fridge-only one reports it) (10). **Kimchi refrigerators** route here too and now read their compartments: storage mode (writable, unverified), ripening status and remaining time, rack count — per compartment on both the one-door and the three-drawer layouts |
-| Washer (`WW/WD/WF/WV/WA*`) | Unverified. Machine state, **start / pause / stop the cycle**, progress, remaining time, wash temperature, spin, rinse, cumulative water, sound settings, washes until drum clean, **the running cycle by name** (two course tables, 168 wash cycles; a one-body washer-dryer reports both its wash and its dry cycle) |
-| Dryer (`DV*`) | Unverified. Machine state, **start / pause / stop the cycle**, progress, remaining time, dry level, drying temperature, wrinkle prevention, sound settings, washes until drum clean, **the running cycle by name** (two course tables, 82 dry cycles) |
-| Dishwasher (`ADW`, `DW*`) | Unverified. Machine state, **start / pause / stop the cycle**, progress, sanitize, heated dry, cumulative water, sound, washes until drum clean, **the running cycle by name** (19 cycles) |
+| **Refrigerator** (`REF`) | **Verified on hardware** (three TP2X_REF_21K Kitchen Fit units — convertible cooling, convertible freezing, fridge-only). Per-compartment current and target temperature (writable), convertible-compartment mode (read-only — the appliance refuses the change remotely, including from Samsung's own app), rapid cool (writable), door, two cumulative energy counters, instantaneous power, self check, firmware, sound settings, **AI Energy Mode** (read-only; of the three units only the fridge-only one reports it), whether a self-opening door may open (writable, unverified; none of these three has one) (10). **Kimchi refrigerators** route here too and now read their compartments: storage mode (writable, unverified), ripening status and remaining time, rack count — per compartment on both the one-door and the three-drawer layouts |
+| Washer (`WW/WD/WF/WV/WA*`) | Unverified. Machine state, **start / pause / stop the cycle**, progress, remaining time, wash temperature, spin, rinse, cumulative water, sound settings, washes until drum clean, **the running cycle by name** (two course tables, 216 wash cycles; a one-body washer-dryer reports both its wash and its dry cycle), **choosing the cycle** (writable, unverified; only on units that list the cycles they accept), **automatic detergent and softener, and how much** (writable, unverified) |
+| Dryer (`DV*`) | Unverified. Machine state, **start / pause / stop the cycle**, progress, remaining time, dry level, drying temperature, wrinkle prevention, sound settings, washes until drum clean, **the running cycle by name** (two course tables, 111 dry cycles), **choosing the cycle** (writable, unverified; only on units that list the cycles they accept) |
+| Dishwasher (`ADW`, `DW*`) | Unverified. Machine state, **start / pause / stop the cycle**, progress, sanitize, heated dry, cumulative water, sound, washes until drum clean, **the running cycle by name** (22 cycles) |
 | Air purifier (`AIR/TVTL/VTWW/AVT`) | Unverified here, but **a user reports a Blue Sky 5500 working**. **Fan mode is settable** on all three resources boards use for it. Which board that unit runs was not reported, so it is not known which of the four tokens carried it — see BACKLOG. Fan, panel light, pet filter, HEPA filter, air quality, PM10/2.5/1.0, CO2 where the board reports it, periodic air sensing with its last grade and what it triggers |
 | Dehumidifier (`DHM`) | Unverified. Humidity, target humidity (writable), filter, panel display and water-tank light (both writable, on the revision that reports them) |
 | Oven, range, microwave (`OVEN/RANGE/MICROWAVE`) | Unverified. Operation state, **stop the programme** (stop only — the reference gives this family no start or pause), mode, cavity and target temperature, door — **no heat control**. A gas range also shows **which burners are lit**, decoded only on a board that declares gas. A newer board generation (`-0102X` microwaves, `-0103X` ranges) answers none of the older family's resources and is read through its own: door, child lock, mode, cook time, cavity and target temperature, lamp, Smart Control, the panel's beep, clock auto-sync and 12-hour energy saving, and the vent hood's grease filter |
@@ -581,7 +588,7 @@ python3 -m venv .venv
 ## Languages
 
 Korean and English are supported, and **any language not declared falls back to
-English** — app name, description, 114 capabilities, 180 Flow cards, settings labels,
+English** — app name, description, 119 capabilities, 194 Flow cards, settings labels,
 three webviews and device names alike. `tests/test_i18n.py` enforces it, because adding
 a Korean string and forgetting the English one is invisible to whoever wrote it.
 
