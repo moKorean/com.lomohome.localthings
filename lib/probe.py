@@ -18,6 +18,7 @@ from smartthings_local.protocol.dtls_session import DtlsCoapSession
 
 from .const import (
     DTLS_LOCAL_PORT_BASES,
+    DTLS_ROUTED_PORT_BASES,
     LIVENESS_PROBE_TIMEOUT_S,
     MULTICAST_SECURE_PORT,
     PLAINTEXT_PORTS,
@@ -27,6 +28,7 @@ from .const import (
     PROBE_GET_TIMEOUT_S,
     PROBE_PORT_RANGE,
 )
+from .discovery import other_subnet
 from .owner_key import OwnerKey, session_credentials
 from .per_href import BATCH_QUERY, READ_BATCH_QUERY, READ_PER_HREF, read_every
 from .resources import parse_device0, read_serial
@@ -120,6 +122,9 @@ _SILENCE = (TimeoutError, EndpointError, ConnectionRefusedError)
 
 # Failures worth spelling out for an address the user did not ask about.
 NAMED_IN_DISCOVERY = frozenset({_ERR_OWNER_KEY})
+# Failures in which nothing came back from the appliance itself, which is also what a
+# router that does not pass the traffic on looks like.
+SILENT = frozenset({_ERR_NO_RESPONSE, _ERR_HANDSHAKE_TIMEOUT, _ERR_KEY_SILENT})
 
 # Samsung's 2018-2022 appliances serve no OCF at all — a small token-authenticated
 # REST bridge on this TCP port instead, and nothing on the DTLS range. See
@@ -250,7 +255,8 @@ def local_source_port(host: str, attempt: int = 0) -> int:
     library's socket is unconnected (recvfrom), so two devices sharing a source
     port would mis-demux each other's datagrams. For the usual dotted-IPv4 host
     the last octet is the offset (unique on a /24); anything else folds a stable
-    CRC32 into the same 256-wide window.
+    CRC32 into the same 256-wide window. An appliance on another subnet takes its port
+    from windows of its own, see DTLS_ROUTED_PORT_BASES.
 
     `attempt` selects which base that offset is added to. Attempt 0 is the
     stable choice and the only one used in normal operation; later attempts
@@ -259,6 +265,9 @@ def local_source_port(host: str, attempt: int = 0) -> int:
     """
     try:
         offset = int(ipaddress.IPv4Address(host)) & 0xFF
+        if other_subnet(host) is not None:
+            return (DTLS_ROUTED_PORT_BASES[attempt % len(DTLS_ROUTED_PORT_BASES)]
+                    + (int(ipaddress.IPv4Address(host)) & 0xFFF))
     except (ipaddress.AddressValueError, ValueError):
         offset = zlib.crc32(host.encode()) & 0xFF
     base = DTLS_LOCAL_PORT_BASES[attempt % len(DTLS_LOCAL_PORT_BASES)]

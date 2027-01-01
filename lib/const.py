@@ -101,6 +101,10 @@ PROBE_GET_TIMEOUT_S = 10.0
 # first-choice port.
 DTLS_LOCAL_PORT_BASES = (49700, 50000, 50300)
 DTLS_LOCAL_PORT_BASE = DTLS_LOCAL_PORT_BASES[0]
+# For an appliance on another subnet than the Homey's, whose last octet may be that of
+# an appliance on this one. Each base reserves sixteen windows, told apart by the third
+# octet.
+DTLS_ROUTED_PORT_BASES = (51200, 55296, 59392)
 
 # How often to re-read the full /device/0 summary.
 POLL_INTERVAL_S = 30.0

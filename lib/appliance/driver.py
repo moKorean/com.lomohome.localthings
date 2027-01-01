@@ -530,9 +530,7 @@ class ApplianceDriver(driver.Driver):
         async def start(data=None, **_):
             data = data or {}
             language = await self._language(data)
-            host = (data.get("host") or "").strip()
-            if not host:
-                raise ValueError(i18n.translate("error.host_required", language))
+            host = self._typed_host(data, language)
             try:
                 owner_key = OwnerKey(data.get("identity"), data.get("key"))
             except InvalidOwnerKey as exc:
@@ -549,6 +547,27 @@ class ApplianceDriver(driver.Driver):
         session.set_handler("job_status", status)
         return job
 
+    @staticmethod
+    def _typed_host(data, language: str) -> str:
+        """The address the view sent, or ValueError with what to tell the user."""
+        typed = str((data or {}).get("host") or "").strip()
+        if not typed:
+            raise ValueError(i18n.translate("error.host_required", language))
+        try:
+            return discovery.parse_host(typed)
+        except ValueError:
+            raise ValueError(
+                i18n.translate("error.host_invalid", language, host=typed)) from None
+
+    @staticmethod
+    def _explain(failure: probe.ProbeFailure, language: str) -> str:
+        """The sentence for `failure`, with what silence may mean across subnets."""
+        text = i18n.translate(failure.error_key, language, **failure.params)
+        if (failure.error_key in probe.SILENT
+                and discovery.other_subnet(str(failure.params.get("host") or ""))):
+            text += " " + i18n.translate("error.other_subnet", language)
+        return text
+
     async def _outcome(self, what: str, language: str, work, *args) -> dict:
         """`work(*args)` as `{"result": …}`, or `{"error": …}` with a sentence to show.
 
@@ -562,8 +581,7 @@ class ApplianceDriver(driver.Driver):
             # and knows nothing about who is looking. The detail it carries is for the
             # log; the user gets the sentence for their own failure.
             self.log(f"{what} failed: {failure}")
-            return {"error": i18n.translate(
-                failure.error_key, language, **failure.params)}
+            return {"error": self._explain(failure, language)}
         except ValueError as exc:
             return {"error": str(exc)}
         except Exception as exc:
@@ -1066,7 +1084,7 @@ class ApplianceDriver(driver.Driver):
         confirm = self._latest_repair(
             device, await compat.ui_language(self.homey))
         failure = None
-        found = await discovery.sweep()
+        found = await discovery.sweep_for(str(store.get(STORE_HOST) or ""))
         for index, (host, _port) in enumerate(found, start=1):
             if report is not None:
                 report(stage="checking", host=host, index=index, total=len(found))
@@ -1085,22 +1103,18 @@ class ApplianceDriver(driver.Driver):
         if failure is not None:
             # Something is still at the address this appliance had, and says why not.
             self.log(f"repair search: {store.get(STORE_HOST)} failed: {failure}")
-            return {"ok": False, "reason": "probe_failed", "detail": i18n.translate(
-                failure.error_key, await compat.ui_language(self.homey),
-                **failure.params)}
+            return {"ok": False, "reason": "probe_failed", "detail": self._explain(
+                failure, await compat.ui_language(self.homey))}
         return {"ok": False, "reason": "not_found"}
 
     async def _on_repair_host(self, device, data=None, report=None) -> dict:
         """Re-point at an address the user supplies, after checking it is this unit."""
-        host = ((data or {}).get("host") or "").strip()
-        if not host:
-            raise ValueError(i18n.translate(
-                "error.host_required", await compat.ui_language(self.homey)))
+        language = await compat.ui_language(self.homey)
+        host = self._typed_host(data, language)
         credentials = await self._device_credentials(device)
         if credentials is None:
             return {"ok": False, "reason": "no_credentials"}
-        confirm = self._latest_repair(
-            device, await compat.ui_language(self.homey))
+        confirm = self._latest_repair(device, language)
         try:
             result = await self._probe(
                 host, *credentials, report=report, device=device)
@@ -1110,9 +1124,8 @@ class ApplianceDriver(driver.Driver):
             # certificate. An unrecognised reason falls through to `detail` there, so
             # the specific sentence reaches the user with no view change.
             self.log(f"repair probe {host} failed: {failure}")
-            return {"ok": False, "reason": "probe_failed", "detail": i18n.translate(
-                failure.error_key, await compat.ui_language(self.homey),
-                **failure.params)}
+            return {"ok": False, "reason": "probe_failed",
+                    "detail": self._explain(failure, language)}
         except Exception as exc:
             return {"ok": False, "reason": "unreachable", "detail": str(exc)[:200]}
 
@@ -1169,9 +1182,7 @@ class ApplianceDriver(driver.Driver):
         """Start adding the appliance at an address with the certificate."""
         data = data or {}
         language = await self._language(data)
-        host = (data.get("host") or "").strip()
-        if not host:
-            raise ValueError(i18n.translate("error.host_required", language))
+        host = self._typed_host(data, language)
 
         cert_pem, key_pem = await self._credentials()
         if not cert_pem or not key_pem:

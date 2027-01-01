@@ -156,7 +156,9 @@ private key** either way.
 The app sweeps your local network, finds appliances that answer and identifies each
 one. It takes a minute or two, and results appear as they are found. If you know an
 address you can type it instead — the field prefills your subnet, so only the last
-number needs typing.
+number needs typing. For an appliance on another subnet, change the whole address; your
+router has to let Homey reach that subnet, including over UDP. The search itself covers
+only the subnet your Homey is on.
 
 ### If something goes wrong
 
@@ -319,7 +321,8 @@ wants is worse than none.
 Identity is the **serial number** (the device's data id), not the address. When an
 address changes:
 
-- After three consecutive failed polls the app sweeps the subnet, finds the appliance
+- After three consecutive failed polls the app sweeps your Homey's subnet, and the one
+  the appliance was on if that is another, finds the appliance
   **whose serial matches** and updates itself. No re-pairing.
 - The serial is checked on every poll, so **two identical units that swap addresses
   cannot end up driving each other** — the app fails rather than binding to the wrong

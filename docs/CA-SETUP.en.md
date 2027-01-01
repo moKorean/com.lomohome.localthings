@@ -275,6 +275,7 @@ takes a minute or two.
 
 The search does not find every appliance. If yours is missing, use the **Add by IP
 address** button — your subnet is prefilled, so only the last number needs typing.
+For an appliance on another subnet, change the whole address.
 
 ---
 

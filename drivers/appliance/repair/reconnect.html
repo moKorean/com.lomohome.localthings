@@ -83,6 +83,7 @@
     <p id="t-manual-lede"></p>
     <label id="t-manual-label"></label>
     <input type="text" id="host" inputmode="decimal" autocomplete="off" placeholder="192.168.1.90" />
+    <p id="t-host-note"></p>
     <button id="btn-host"><span id="t-manual-apply"></span></button>
     <div id="manual-msg" class="msg"></div>
   </div>
@@ -128,13 +129,15 @@
       testUnreachable: '{0} did not answer. Either the appliance is off, or it has a different address now — try searching.',
       wrongDevice: '{0} answers, but it is a different appliance (expected serial {1}, found {2}). Two units most likely swapped addresses. Search to find the right one.',
       findOk: 'Found at {0}:{1}. The device now points there.',
-      findNotFound: 'No appliance with this serial answered on the network. It may be powered off, or on a different subnet than Homey.',
+      findNotFound: 'No appliance with this serial answered, either on your Homey’s subnet or on the one this appliance was last on. It may be powered off. If it has moved to another subnet, enter its address below.',
       findNoSerial: 'This appliance reports no usable serial number, so it cannot be identified by search. Enter its address below instead.',
       manualTitle: 'Set the address by hand',
       manualLede: 'Use this when you already know the new address. It is checked against this device’s serial before being applied, so it cannot be pointed at the wrong appliance.',
       manualLabel: 'IP address',
       manualApply: 'Apply',
       needHost: 'Enter an IP address.',
+      badHost: '{0} is not a valid address.',
+      hostNoteRouting: 'An appliance on another subnet works only if your router lets Homey reach that subnet, including over UDP.',
       done: 'Done — you can close this window.',
       keyTitle: 'Owner key',
       keyLede: 'For an appliance that accepts only its own owner key, or whose key has changed. It is tried at the address entered above and replaces the current way of connecting only if it works.',
@@ -177,13 +180,15 @@
       testUnreachable: '{0}이 응답하지 않습니다. 가전이 꺼져 있거나 주소가 바뀐 것입니다 — 검색을 해보세요.',
       wrongDevice: '{0}은 응답하지만 다른 가전입니다 (기대한 시리얼 {1}, 발견된 값 {2}). 두 대의 주소가 서로 바뀐 것으로 보입니다. 검색으로 올바른 기기를 찾으세요.',
       findOk: '{0}:{1}에서 찾았습니다. 이 기기가 그 주소를 가리키도록 변경했습니다.',
-      findNotFound: '이 시리얼을 가진 가전이 네트워크에서 응답하지 않았습니다. 전원이 꺼져 있거나 Homey와 다른 서브넷에 있을 수 있습니다.',
+      findNotFound: 'Homey의 서브넷과 이 가전이 마지막으로 있던 서브넷에서 이 시리얼을 가진 가전이 응답하지 않았습니다. 전원이 꺼져 있을 수 있습니다. 다른 서브넷으로 옮겼다면 아래에 주소를 입력하세요.',
       findNoSerial: '이 가전은 사용 가능한 시리얼을 보고하지 않아 검색으로 식별할 수 없습니다. 아래에 주소를 직접 입력하세요.',
       manualTitle: '주소 직접 지정',
       manualLede: '새 주소를 이미 알고 있을 때 사용하세요. 적용 전에 이 기기의 시리얼과 대조하므로, 다른 가전을 가리키게 되는 일은 없습니다.',
       manualLabel: 'IP 주소',
       manualApply: '적용',
       needHost: 'IP 주소를 입력하세요.',
+      badHost: '{0} 은(는) 올바른 주소가 아닙니다.',
+      hostNoteRouting: '다른 서브넷의 가전은 공유기가 Homey에서 그 서브넷으로 가는 통신(UDP 포함)을 허용할 때만 연결됩니다.',
       done: '완료 — 이 창을 닫아도 됩니다.',
       keyTitle: '소유자 키',
       keyLede: '기기 고유의 소유자 키만 받는 가전이거나 키가 바뀌었을 때 사용하세요. 위에 입력한 주소로 연결해 보고, 성공했을 때만 지금의 연결 방식을 대체합니다.',
@@ -275,6 +280,7 @@
     setText('t-manual-lede', t('manualLede'));
     setText('t-manual-label', t('manualLabel'));
     setText('t-manual-apply', t('manualApply'));
+    setText('t-host-note', t('hostNoteRouting'));
     applyKeyStrings();
     setText('t-key-save', t('keySave'));
   }
@@ -387,9 +393,32 @@
       .then(function () { lock(false); });
   }
 
+  // As on the pairing page, except that the field starts from the stored address.
+  function normalizeTyped(raw) {
+    return String(raw == null ? '' : raw).trim().replace(/,/g, '.')
+      .replace(/^\.+/, '').replace(/\.+$/, '').trim();
+  }
+
+  function resolvedHost() {
+    return normalizeTyped(document.getElementById('host').value);
+  }
+
+  // The same rule as parse_host in lib/discovery.py, so that a typo is named before
+  // anything connects.
+  function validHost(host) {
+    var parts = host.split('.');
+    if (parts.length !== 4) return false;
+    for (var i = 0; i < 4; i++) {
+      if (!/^(0|[1-9]\d{0,2})$/.test(parts[i]) || Number(parts[i]) > 255) return false;
+    }
+    var first = Number(parts[0]);
+    return first !== 0 && first !== 127 && first < 224;
+  }
+
   function applyHost() {
-    var host = document.getElementById('host').value.trim();
+    var host = resolvedHost();
     if (!host) return message('manual-msg', 'err', t('needHost'));
+    if (!validHost(host)) return message('manual-msg', 'err', t('badHost', host));
     run('repair_host', payload({ host: host }), 'manual-msg', t('testing', host))
       .then(function (r) {
         if (r.ok) {
@@ -447,7 +476,7 @@
     H.emit('owner_identity', { host: host })
       .then(function (r) {
         var field = document.getElementById('key-identity');
-        if (r && r.identity && !field.value && host === document.getElementById('host').value.trim()) field.value = suggested = r.identity;
+        if (r && r.identity && !field.value && host === resolvedHost()) field.value = suggested = r.identity;
       })
       .catch(function () { /* only a suggestion */ });
   }
@@ -506,8 +535,9 @@
   }
 
   function saveKey() {
-    var host = document.getElementById('host').value.trim();
+    var host = resolvedHost();
     if (!host) return message('key-msg', 'err', t('needHost'));
+    if (!validHost(host)) return message('key-msg', 'err', t('badHost', host));
     var attempt;
     try { attempt = connectWithKey(host); } catch (err) {
       return message('key-msg', 'err', describe(err));
@@ -571,8 +601,8 @@
     document.getElementById('btn-key').addEventListener('click', saveKey);
     document.getElementById('host').addEventListener('input', dropSuggestion);
     document.getElementById('key-identity').addEventListener('focus', function () {
-      var host = document.getElementById('host').value.trim();
-      if (host) suggestIdentity(host);
+      var host = resolvedHost();
+      if (validHost(host)) suggestIdentity(host);
     });
     bootstrap();
   }

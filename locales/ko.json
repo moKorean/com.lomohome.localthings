@@ -5,6 +5,8 @@
     "credentials_not_persisted": "Homey가 인증서를 저장하지 못했습니다. 다시 시도해 보시고, 계속 발생하면 앱을 다시 시작하세요.",
     "gateway_unreachable": "가전이 기대하는 식별자를 확인하려면 삼성 게이트웨이에 접속해야 하는데 실패했습니다. 인증서를 발급하지 않았습니다. Homey의 인터넷 연결을 확인하고 다시 시도하세요.",
     "host_required": "가전의 IP 주소를 입력하세요.",
+    "host_invalid": "{host}은(는) 가전의 주소가 될 수 없습니다. 192.168.1.90처럼 숫자 네 개로 입력하세요.",
+    "other_subnet": "이 주소는 Homey와 다른 서브넷에 있습니다. 공유기가 Homey에서 그 서브넷으로 가는 통신(UDP 포함)을 허용하는지도 확인하세요.",
     "not_recognised": "지원되는 가전 종류로 인식되지 않습니다.",
     "wrong_device": "{host}은 지금 다른 가전입니다. 기대한 시리얼은 {expected}인데 {found}이 응답했습니다.",
     "not_writable": "이 가전에서는 {capability}를 바꿀 수 없습니다.",

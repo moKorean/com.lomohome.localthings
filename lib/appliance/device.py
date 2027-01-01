@@ -991,7 +991,7 @@ answers none is a different case, and the living-room air conditioner here
 
         self.log(f"looking for {self._serial} after losing {self._host}")
         try:
-            candidates = await discovery.sweep()
+            candidates = await discovery.sweep_for(self._host)
         except Exception as exc:
             self.log(f"relocation sweep failed: {exc}")
             return False

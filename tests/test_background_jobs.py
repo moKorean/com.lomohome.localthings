@@ -274,7 +274,7 @@ def test_repair_does_not_wait_either(driver, appliances, monkeypatch, name):
     appliances.outcome[quiet] = _failure("probe_handshake_timeout")
     gate = appliances.hold(HOST)
 
-    async def sweep():
+    async def sweep(**_):
         return [(quiet, 49154), (HOST, 49154)]
 
     monkeypatch.setattr("lib.discovery.sweep", sweep)
@@ -360,7 +360,7 @@ def test_a_key_entered_in_repair_takes_its_turn_too(driver, appliances):
 def test_repair_says_why_when_the_appliance_did(driver, appliances, monkeypatch):
     appliances.outcome[HOST] = _failure("probe_owner_key_required")
 
-    async def sweep():
+    async def sweep(**_):
         return [(HOST, 49154)]
 
     monkeypatch.setattr("lib.discovery.sweep", sweep)
