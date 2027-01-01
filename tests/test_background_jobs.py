@@ -185,11 +185,11 @@ def test_a_view_opened_again_knows_nothing_of_the_last_one(driver, appliances):
         gate.set()
         mine = await view.until(second)
         await closed.until(first)
-        return mine, await view.emit("job_status", attempt=second["attempt"])
+        assert await view.emit("job_status", attempt=first["attempt"]) == {"running": False}
+        return mine
 
-    mine, afterwards = asyncio.run(run())
+    mine = asyncio.run(run())
     assert other in mine["error"] and HOST not in mine["error"]
-    assert afterwards == {"running": False}
 
 
 def test_a_retry_is_refused_until_the_first_ends_and_then_gets_its_own_outcome(
@@ -241,7 +241,7 @@ def test_two_attempts_at_one_address_take_turns(driver, appliances):
 class Device:
     def __init__(self):
         self.store = {"host": HOST, "port": 49154, "serial": SERIAL}
-        self.moved, self.gate = None, None
+        self.moved, self.gate, self.stepped_aside = None, None, False
 
     def get_store(self):
         return dict(self.store)
@@ -252,6 +252,13 @@ class Device:
     async def check_now(self):
         await self.gate.wait()
         return {"port": 49154, "serial": SERIAL}
+
+    async def probe_here(self, host, cert, key, owner_key, report):
+        self.stepped_aside = True
+        return await asyncio.to_thread(probe.probe, host, cert, key, report=report)
+
+    def known_cause(self, _exc):
+        return "refused"
 
     async def adopt_access(self, _result):
         pass
@@ -287,7 +294,94 @@ def test_repair_does_not_wait_either(driver, appliances, monkeypatch, name):
 
     state, device = asyncio.run(run())
     assert state["result"]["ok"] is True
+    assert device.stepped_aside is (name != "repair_test"), "its own session is in the way"
     assert device.moved == (None if name == "repair_test" else (HOST, 49154))
+
+
+def _opened(driver, device):
+    async def open_view():
+        view = View()
+        await driver.on_repair(view, device)
+        return view
+    return open_view()
+
+
+def test_a_closed_views_repair_does_not_undo_a_later_one(driver, appliances):
+    """It may belong to an appliance whose serial cannot tell it from another."""
+    right = "192.0.2.77"
+    gate = appliances.hold(HOST)
+
+    async def run():
+        device = Device()
+        device.store["serial"] = f"{HOST}:49154"
+        closed = await _opened(driver, device)
+        first = await closed.emit("repair_host", host=HOST)
+        await closed.until(first, lambda state: "stage" in state)
+        view = await _opened(driver, device)
+        done = await view.until(await view.emit("repair_host", host=right))
+        assert done["result"]["ok"] is True
+        gate.set()
+        return await closed.until(first), device
+
+    late, device = asyncio.run(run())
+    assert "later repair" in late["error"]
+    assert device.moved == (right, 49154)
+
+
+def test_a_key_entered_in_repair_takes_its_turn_too(driver, appliances):
+    gate = appliances.hold(HOST)
+
+    async def run():
+        device = Device()
+
+        async def use_owner_key(_key, host, report, confirm):
+            assert appliances.active == 0, "two connections to one appliance at once"
+            report(stage="read")
+            confirm()
+            return {"port": 49154}
+
+        device.use_owner_key = use_owner_key
+        closed = await _opened(driver, device)
+        first = await closed.emit("repair_host", host=HOST)
+        await closed.until(first, lambda state: "stage" in state)
+        view = await _opened(driver, device)
+        second = await view.emit("owner_key_start", host=HOST, key="ab" * 16,
+                                 identity="11111111-2222-4333-8444-555555555555")
+        await view.until(second, lambda state: state.get("stage") == "waiting")
+        gate.set()
+        await closed.until(first)
+        return await view.until(second), device
+
+    state, device = asyncio.run(run())
+    assert state["result"] == {"host": HOST, "port": 49154}
+    assert device.moved is None
+
+
+def test_repair_says_why_when_the_appliance_did(driver, appliances, monkeypatch):
+    appliances.outcome[HOST] = _failure("probe_owner_key_required")
+
+    async def sweep():
+        return [(HOST, 49154)]
+
+    monkeypatch.setattr("lib.discovery.sweep", sweep)
+
+    async def run():
+        device = Device()
+
+        async def refuse():
+            raise ConnectionError("x")
+
+        device.check_now = refuse
+        view = await _opened(driver, device)
+        answers = [await view.until(await view.emit(name))
+                   for name in ("repair_find", "repair_test")]
+        device.known_cause = lambda _exc: None
+        return [*answers, await view.until(await view.emit("repair_test"))]
+
+    find, known, unknown = (state["result"] for state in asyncio.run(run()))
+    assert find["reason"] == "probe_failed" and "owner key" in find["detail"]
+    assert (known["reason"], known["detail"]) == ("probe_failed", "refused")
+    assert unknown["reason"] == "unreachable"
 
 
 # --- the views --------------------------------------------------------------

@@ -377,6 +377,7 @@
       .then(function (r) {
         if (r.ok) {
           setText('v-host', r.host);
+          STATE.host = r.host;
           setText('v-port', r.port);
           return message('action-msg', 'ok', t('findOk', r.host, r.port) + '\n' + t('done'));
         }
@@ -393,6 +394,7 @@
       .then(function (r) {
         if (r.ok) {
           setText('v-host', r.host);
+          STATE.host = r.host;
           setText('v-port', r.port);
           return message('manual-msg', 'ok', t('findOk', r.host, r.port) + '\n' + t('done'));
         }

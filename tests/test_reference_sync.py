@@ -194,20 +194,21 @@ def test_the_fault_message_is_translated_not_the_exception():
     import ast
 
     source = (Path(__file__).parent.parent / "lib/appliance/device.py").read_text()
-    function = next(
+    functions = [
         node for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.FunctionDef) and node.name == "_unavailable_reason"
-    )
+        if isinstance(node, ast.FunctionDef)
+        and node.name in ("_unavailable_reason", "known_cause")
+    ]
     # Code only. The docstring explains why str(exc) is wrong, and naming it there
     # must not read as using it — the same trap a plain substring check fell into.
-    body = [n for n in function.body if not (
+    body = [n for function in functions for n in function.body if not (
         isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)
         and isinstance(n.value.value, str)
     )]
     code = "\n".join(ast.unparse(n) for n in body)
 
     assert "i18n.translate" in code
-    assert "peer_holds_stale_session" in code, (
+    assert "refused_handshake" in code, (
         "the two causes a user can act on are not told apart"
     )
     assert "str(exc)" not in code

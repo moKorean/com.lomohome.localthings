@@ -15,9 +15,14 @@ from pathlib import Path
 
 import cbor2
 import pytest
-from smartthings_local.errors import HandshakeRefusedError, SessionError, SessionResetError
+from smartthings_local.errors import (
+    HandshakeRefusedError,
+    PeerInitiatedHandshakeError,
+    SessionError,
+    SessionResetError,
+)
 
-from lib import per_href, probe, support
+from lib import per_href, probe, registry, support
 from lib import session as session_module
 from lib.owner_key import OwnerKey
 from lib.session import Session
@@ -425,6 +430,33 @@ def test_an_appliance_with_a_key_is_followed_without_certificate_or_serial(
     assert asyncio.run(keyless._follow_moved_port()) is False
 
 
+@pytest.mark.parametrize("failure,refused", [
+    (HandshakeRefusedError(), True), (PeerInitiatedHandshakeError(), True),
+    (TimeoutError("x"), False), (SessionError(), False)])
+def test_a_refused_handshake_is_not_called_unreachable(modules, failure, refused):
+    """With what the library raises: its messages no longer name the alert."""
+    cause = _paired(modules).known_cause(failure)
+    assert (cause is not None and "refusing new connections" in cause) is refused
+
+
+@pytest.mark.parametrize("was_open", [True, False])
+def test_a_failed_probe_here_gives_the_session_back(reach, modules, was_open):
+    """Closed for the probe, it would push nothing until the next poll."""
+    appliance = reach(Appliance())
+    device = _paired(modules)
+
+    async def run():
+        if was_open:
+            await device._session.read_device0()
+        failures = [TimeoutError("x")]
+        appliance.handshake = lambda *_: failures.pop() if failures else None
+        with pytest.raises(probe.ProbeFailure):
+            await device.probe_here(HOST, "cert", "key", None)
+        return device._session.connected
+
+    assert asyncio.run(run()) is was_open
+
+
 def test_every_door_resource_is_kept_current(reach, modules):
     """The contact is open while any of them is, so one read only now and then would
     hold it open long after the door was shut."""
@@ -458,6 +490,50 @@ def test_every_door_resource_is_kept_current(reach, modules):
         assert shown == {"alarm_contact": True, "localthings_cooler_door_open": True}
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("store", [None, KEY.to_store()], ids=["certificate", "key"])
+@pytest.mark.parametrize("order", [1, -1])
+def test_the_contact_closes_whichever_door_resource_says_so_last(modules, store, order):
+    """Watching one door more must not hold the combined contact open behind it."""
+    doors = {"/doors/vs/0": lambda state: {"x.com.samsung.da.items": [
+                 {"x.com.samsung.da.id": "0", "x.com.samsung.da.openState": state}]},
+             "/door/cooler/0": lambda state: {"openState": state}}
+    device, shown = _paired(modules, store), {}
+
+    async def show(capability, value):
+        shown[capability] = value
+
+    async def run():
+        device.get_capabilities = lambda: ["alarm_contact", "localthings_cooler_door_open"]
+        device._previous, device._settling, device._tasks = {}, {}, set()
+        device._notified, device._resources = set(), dict(FRIDGE)
+        device._registry = registry.resolve(FRIDGE)
+        device.set_capability_value, device.get_capability_value = show, shown.get
+        for state, expected in (("Open", True), ("Close", False)):
+            for href in list(doors)[::order]:
+                device._on_notification(href, doors[href](state))
+                await asyncio.gather(*device._tasks)
+            assert shown == {"alarm_contact": expected,
+                             "localthings_cooler_door_open": expected}
+
+    asyncio.run(run())
+
+
+def test_the_freezer_door_waits_for_the_resource_it_depends_on(modules):
+    removed = []
+
+    async def remove(capability):
+        removed.append(capability)
+
+    device = _paired(modules, KEY.to_store())
+    device._registry = types.SimpleNamespace(capabilities=lambda _r: [], specs=[])
+    device._resources = {}
+    device.get_capabilities = lambda: ["localthings_freezer_door_open"]
+    device.remove_capability = remove
+    device._session._missing = {"/door/cvroom/0"}
+    asyncio.run(device._sync_capabilities())
+    assert removed == []
 
 
 def test_only_a_refused_key_is_reported_as_one(modules):
@@ -516,7 +592,8 @@ async def _add(driver):
     return await view.ask("probe", host=HOST)
 
 
-def test_pairing_with_a_key_needs_no_certificate(reach, driver):
+def test_pairing_with_a_key_needs_no_certificate(reach, driver, monkeypatch):
+    monkeypatch.setattr(sys.modules[type(driver).__module__], "_OUTCOME_KEPT_S", 0.05)
     reach(Appliance(FRIDGE, device0="links"))
 
     async def run():
@@ -525,9 +602,12 @@ def test_pairing_with_a_key_needs_no_certificate(reach, driver):
         first = await view.handlers["owner_key_start"](
             {"host": HOST, "identity": IDENTITY, "key": SECRET})
         state = await view.collect(first)
-        again = await view.handlers["job_status"]({"attempt": first["attempt"]})
+        ask = {"attempt": first["attempt"]}
+        assert await view.handlers["job_status"](ask) == state, "one lost answer lost it all"
+        await asyncio.sleep(0.1)
+        again = await view.handlers["job_status"](ask)
         assert again == {"running": False}, \
-            "the outcome holds the key and is still there after it was collected"
+            "the outcome holds the key and is still there long after it was collected"
         return state
 
     state = asyncio.run(run())

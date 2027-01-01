@@ -499,8 +499,9 @@ answers none is a different case, and the living-room air conditioner here
         if self._registry is None:
             return
         hrefs = {href}
-        if self._owner_key is not None and is_door(href):
+        if is_door(href):
             # The door contact is bound to one door resource and read from all of them.
+            # Left to its own resource, it would keep a door open that closed after it.
             spec = self._registry.spec_for("alarm_contact", self._resources)
             hrefs |= {spec.href} if spec else set()
         try:
@@ -575,13 +576,17 @@ answers none is a different case, and the living-room air conditioner here
         appliance that will not complete a handshake, and one that is not answering
         at all.
         """
-        if probe.peer_holds_stale_session(exc):
+        return self.known_cause(exc) or i18n.translate("error.unreachable", self._language,
+                              host=str(self._host))
+
+    def known_cause(self, exc: Exception) -> str | None:
+        """What to tell the user when `exc` says more than that nothing answered."""
+        if probe.refused_handshake(exc):
             return i18n.translate("error.handshake_refused", self._language)
         if self._owner_key is not None and probe.refuses_owner_key(exc):
             return i18n.translate("error.owner_key_refused", self._language,
                                   host=str(self._host))
-        return i18n.translate("error.unreachable", self._language,
-                              host=str(self._host))
+        return None
 
     def _identity_is_verifiable(self) -> bool:
         """Whether the stored serial can actually prove identity.
@@ -662,6 +667,19 @@ answers none is a different case, and the living-room air conditioner here
         self._observe_silent_rounds = 0
         await self._sync_settings()
 
+    async def probe_here(self, *args) -> dict:
+        """`probe.probe` at this device's own address, which needs its source port."""
+        connected = self._session.connected
+        try:
+            return await self._session.while_closed(probe.probe, *args)
+        except Exception:
+            # Nothing is pushed until it is open again, and the next poll can be five
+            # minutes off.
+            if connected:
+                with contextlib.suppress(Exception):
+                    await self._session.connect()
+            raise
+
     async def adopt_access(self, result: dict) -> None:
         """Take over how a probe had to connect and read, ahead of `move_to`.
 
@@ -700,13 +718,17 @@ answers none is a different case, and the living-room air conditioner here
         if hasattr(result, "__await__"):
             await result
 
-    async def use_owner_key(self, owner_key: OwnerKey, host: str) -> dict:
+    async def use_owner_key(self, owner_key: OwnerKey, host: str,
+                            report=lambda **_: None, confirm=lambda: None) -> dict:
         """Connect with a key the user entered in Repair, and keep it if it works.
 
         Nothing changes unless the appliance answered over it and is still this one, so
-        a mistyped key leaves a working device alone.
+        a mistyped key leaves a working device alone. `confirm` is called before the
+        first change and may raise to prevent it.
         """
-        result = await self._session.while_closed(probe.probe, host, "", "", owner_key)
+        result = await self._session.while_closed(
+            probe.probe, host, "", "", owner_key, report)
+        confirm()
         found = str(result["serial"])
         if self._identity_is_verifiable() and found != self._serial:
             raise ValueError(i18n.translate(
@@ -993,6 +1015,9 @@ answers none is a different case, and the living-room air conditioner here
         unheard = set() if self._owner_key is None else {
             spec.capability for spec in self._registry.specs
             if spec.href in self._session.missing}
+        if "/door/cvroom/0" in getattr(self._session, "missing", ()):
+            # Whether the freezer reading is the freezer door depends on this one.
+            unheard.add("localthings_freezer_door_open")
         for capability in sorted(current - wanted - unheard):
             # No washer meters its power, so its empty tile goes. Whether an oven or a
             # range answers -500 only while idle is unmeasured, so a tile that has ever

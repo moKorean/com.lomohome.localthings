@@ -7,9 +7,11 @@ has demonstrably been talked to.
 """
 
 import asyncio
+import contextlib
 import functools
 import itertools
 import time
+import weakref
 
 from homey import driver
 
@@ -43,6 +45,9 @@ _ISSUE_URL = "https://github.com/moKorean/com.lomohome.localthings/issues/new"
 CAPABILITY_LIGHT = "localthings_display_light"
 
 
+# How long an outcome can be asked for again after it was handed out.
+_OUTCOME_KEPT_S = 60
+
 # Numbers no two attempts share, whichever view they belong to.
 _ATTEMPTS = itertools.count(1)
 
@@ -56,7 +61,8 @@ class _Job:
 
     One job belongs to one session, so a view opened again starts with nothing. Within a
     session every attempt has a number and its outcome is handed out only for that number.
-    It is dropped once collected, because a pairing outcome can hold an owner key.
+    It is dropped a minute after, because a pairing outcome can hold an owner key, and not
+    at once, because the answer that carried it may have been lost on the way.
     """
 
     def __init__(self):
@@ -64,6 +70,7 @@ class _Job:
         self._attempt = None
         self._started = 0.0
         self._progress = {}
+        self._handed_out = False
 
     def report(self, **progress) -> None:
         """What the work is doing now. Called from the probe's thread too."""
@@ -81,6 +88,7 @@ class _Job:
         self._attempt = next(_ATTEMPTS)
         self._started = time.monotonic()
         self._progress = {}
+        self._handed_out = False
         self._task = asyncio.create_task(work)
         return self._running()
 
@@ -93,8 +101,15 @@ class _Job:
             return {"running": False}
         if not self._task.done():
             return self._running()
-        task, self._task = self._task, None
-        return {"running": False, **task.result()}
+        if not self._handed_out:
+            self._handed_out = True
+            asyncio.get_running_loop().call_later(
+                _OUTCOME_KEPT_S, self._drop, self._attempt)
+        return {"running": False, **self._task.result()}
+
+    def _drop(self, attempt) -> None:
+        if attempt == self._attempt:
+            self._task = None
 
 
 class ApplianceDriver(driver.Driver):
@@ -559,17 +574,28 @@ class ApplianceDriver(driver.Driver):
         result = await self._probe(host, "", "", owner_key, report=report)
         return await self._describe(host, result, language, owner_key)
 
-    async def _probe(self, host: str, *credentials, report=None) -> dict:
-        """`probe.probe`, one at a time per address.
-
-        A view that was closed leaves its attempt running, and a second one to the same
-        appliance would share its fixed source port and fail for that reason.
-        """
+    @contextlib.asynccontextmanager
+    async def _turn(self, host: str, report=None):
+        """Held while this driver connects to `host`."""
         locks = self.__dict__.setdefault("_probing", {})
         lock = locks.setdefault(host, asyncio.Lock())
         if lock.locked() and report is not None:
             report(stage="waiting")
         async with lock:
+            yield
+
+    async def _probe(self, host: str, *credentials, report=None, device=None) -> dict:
+        """`probe.probe`, one at a time per address.
+
+        A view that was closed leaves its attempt running, and a second one to the same
+        appliance would share its fixed source port and fail for that reason. So would
+        one to the address `device` is connected to, unless its session steps aside.
+        """
+        async with self._turn(host, report):
+            if device is not None and host == (device.get_store() or {}).get(STORE_HOST):
+                owner_key = credentials[2] if len(credentials) > 2 else None
+                return await device.probe_here(
+                    host, *credentials[:2], owner_key, report or (lambda **_: None))
             keywords = {} if report is None else {"report": report}
             return await self._run(functools.partial(
                 probe.probe, host, *credentials, **keywords))
@@ -894,9 +920,11 @@ class ApplianceDriver(driver.Driver):
             "repair_state", self._for_session(self._on_repair_state, device))
         session.set_handler("owner_identity", self._on_owner_identity)
 
-        async def connect(host, owner_key, _language, _report):
+        async def connect(host, owner_key, language, report):
             target = self._repair_target(None, device)
-            result = await target.use_owner_key(owner_key, host)
+            confirm = self._latest_repair(target, language)
+            async with self._turn(host, report):
+                result = await target.use_owner_key(owner_key, host, report, confirm)
             self.log(f"repair: {target.get_name()} now uses an owner key at "
                      f"{host}:{result['port']}")
             return {"host": host, "port": result["port"]}
@@ -926,6 +954,21 @@ class ApplianceDriver(driver.Driver):
             return job.start(collected(device, data), await self._language(data))
 
         return run
+
+    def _latest_repair(self, device, language):
+        """A check that raises once a later repair of `device` has started.
+
+        A closed view does not stop its search, and that must not move the device again
+        after the user has repaired it from a new one.
+        """
+        repairs = self.__dict__.setdefault("_repairs", weakref.WeakKeyDictionary())
+        mine = repairs[device] = object()
+
+        def confirm():
+            if repairs.get(device) is not mine:
+                raise ValueError(i18n.translate("error.repair_superseded", language))
+
+        return confirm
 
     def _for_session(self, handler, device):
         async def run(data=None, **_):
@@ -998,6 +1041,9 @@ class ApplianceDriver(driver.Driver):
         try:
             result = await device.check_now()
         except Exception as exc:
+            cause = device.known_cause(exc)
+            if cause:
+                return {"ok": False, "reason": "probe_failed", "detail": cause}
             return {"ok": False, "reason": "unreachable", "detail": str(exc)[:200]}
 
         expected = str(store.get(STORE_SERIAL) or "")
@@ -1017,19 +1063,31 @@ class ApplianceDriver(driver.Driver):
         if credentials is None:
             return {"ok": False, "reason": "no_credentials"}
 
+        confirm = self._latest_repair(
+            device, await compat.ui_language(self.homey))
+        failure = None
         found = await discovery.sweep()
         for index, (host, _port) in enumerate(found, start=1):
             if report is not None:
                 report(stage="checking", host=host, index=index, total=len(found))
             try:
-                result = await self._probe(host, *credentials)
-            except Exception:
+                result = await self._probe(host, *credentials, device=device)
+            except Exception as exc:
+                if host == store.get(STORE_HOST) and isinstance(exc, probe.ProbeFailure):
+                    failure = exc
                 continue
             if str(result["serial"]) != serial:
                 continue
+            confirm()
             await device.adopt_access(result)
             await self._repoint(device, host, result["port"])
             return {"ok": True, "host": host, "port": result["port"]}
+        if failure is not None:
+            # Something is still at the address this appliance had, and says why not.
+            self.log(f"repair search: {store.get(STORE_HOST)} failed: {failure}")
+            return {"ok": False, "reason": "probe_failed", "detail": i18n.translate(
+                failure.error_key, await compat.ui_language(self.homey),
+                **failure.params)}
         return {"ok": False, "reason": "not_found"}
 
     async def _on_repair_host(self, device, data=None, report=None) -> dict:
@@ -1041,8 +1099,11 @@ class ApplianceDriver(driver.Driver):
         credentials = await self._device_credentials(device)
         if credentials is None:
             return {"ok": False, "reason": "no_credentials"}
+        confirm = self._latest_repair(
+            device, await compat.ui_language(self.homey))
         try:
-            result = await self._probe(host, *credentials, report=report)
+            result = await self._probe(
+                host, *credentials, report=report, device=device)
         except probe.ProbeFailure as failure:
             # A new reason rather than 'unreachable': the view's own text for that one
             # says to check the address, which is wrong advice for a refused
@@ -1062,6 +1123,7 @@ class ApplianceDriver(driver.Driver):
             # control the wrong thing, so this is refused rather than confirmed.
             return {"ok": False, "reason": "wrong_device",
                     "expected": expected, "found": found}
+        confirm()
         await device.adopt_access(result)
         await self._repoint(device, host, result["port"])
         return {"ok": True, "host": host, "port": result["port"]}

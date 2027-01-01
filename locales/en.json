@@ -24,6 +24,7 @@
     "probe_handshake_timeout": "The appliance at {host} did not answer the connection request in time. It may be switched off, on a poor network connection, or still holding the previous connection — check it and try again in a minute or two.",
     "probe_certificate_refused": "The appliance at {host} connected but then answered nothing, which is what it does when it will not accept the client certificate. Issue a fresh one in Settings → Apps → SmartThings Local and try again.",
     "probe_owner_key_required": "The appliance at {host} accepts only its own owner key, not the certificate this app uses. Family Hub refrigerators and some LCD ovens and washer-dryers work this way. If you have its owner key, you can connect with it; issuing a new certificate will not help. Televisions and soundbars work this way too, but this app does not support them yet.",
+    "repair_superseded": "A later repair of this appliance was started, so this one changed nothing.",
     "still_working": "The previous attempt is still running. Wait for it to finish and try again.",
     "owner_identity_invalid": "The owner identity has to be a UUID, for example 12345678-1234-1234-1234-123456789abc.",
     "owner_key_invalid": "The owner key has to be 32 or 64 hexadecimal characters (0-9, a-f).",

@@ -14,8 +14,10 @@ So the discriminator is whether a session ever came up, which is what these pin.
 """
 
 import pytest
+from smartthings_local.errors import SessionError
 
 from lib import probe
+from lib.owner_key import OwnerKey
 
 
 class _FakeSession:
@@ -205,3 +207,83 @@ def test_a_successful_probe_still_returns_the_device(monkeypatch):
     result = probe.probe("192.0.2.10", "cert", "key")
     assert result["port"] == 49153
     assert result["serial"] == "SERIAL"
+
+
+# --- what the real sweep leaves behind ------------------------------------
+#
+# It hands over 49154 and 49155 whatever it found, and those skip the DTLS check. So
+# every dead end reached a handshake, timed out, and read as a silent appliance.
+
+
+@pytest.mark.parametrize("bridge,expected", [
+    (True, "error.probe_legacy_bridge"), (False, "error.probe_no_response")])
+def test_a_host_with_every_port_closed_is_not_called_a_silent_appliance(
+        monkeypatch, bridge, expected):
+    sweep = probe.sweep_ports
+
+    class Closed:
+        def __init__(self, *_):
+            pass
+
+        def settimeout(self, *_):
+            pass
+
+        def connect(self, _address):
+            raise ConnectionRefusedError
+
+        def close(self):
+            pass
+
+    sessions = _install(monkeypatch, fail_at="connect", legacy_bridge=bridge)
+    monkeypatch.setattr(probe, "sweep_ports", sweep)
+    monkeypatch.setattr(probe.socket, "socket", Closed)
+    monkeypatch.setattr(probe, "local_source_port", lambda *_: 50000)
+    with pytest.raises(probe.ProbeFailure) as caught:
+        probe.probe("192.0.2.10", "cert", "key")
+    assert len(sessions) == 2, "the two historical ports are still tried"
+    assert caught.value.error_key == expected
+
+
+def test_a_port_that_speaks_dtls_and_then_goes_quiet_is_a_timeout(monkeypatch):
+    failure = _failure(monkeypatch, fail_at="connect", rescued=(49154,))
+    assert failure.error_key == "error.probe_handshake_timeout"
+
+
+def test_a_refusal_is_not_forgotten_when_a_later_port_is_silent(monkeypatch):
+    failures = [Exception("tlsv1 alert internal error"), TimeoutError("timed out")]
+    _install(monkeypatch, nominated=(49160,), rescued=(49154,))
+
+    class Session(_FakeSession):
+        def connect(self):
+            raise failures.pop(0)
+
+    monkeypatch.setattr(probe, "DtlsCoapSession", lambda *_a, **_k: Session("connect", None))
+    with pytest.raises(probe.ProbeFailure) as caught:
+        probe.probe("192.0.2.10", "cert", "key")
+    assert not failures
+    assert caught.value.error_key == "error.probe_handshake_refused"
+
+
+def test_a_key_refused_from_the_free_port_is_not_called_the_bridge(monkeypatch):
+    _install(monkeypatch, nominated=(), rescued=(49154,), legacy_bridge=True)
+
+    def connect(*_args, local_port, **_kwargs):
+        return _FakeSession("connect", SessionError() if local_port is None
+                            else TimeoutError("timed out"))
+
+    monkeypatch.setattr(probe, "DtlsCoapSession", connect)
+    key = OwnerKey("11111111-2222-4333-8444-555555555555", "ab" * 16)
+    with pytest.raises(probe.ProbeFailure) as caught:
+        probe.probe("192.0.2.10", "", "", key)
+    assert caught.value.error_key == "error.owner_key_refused"
+
+
+@pytest.mark.parametrize("bridge,expected", [
+    (True, "error.probe_legacy_bridge"), (False, "error.owner_key_no_answer")])
+def test_an_open_8888_is_named_with_an_owner_key_too(monkeypatch, bridge, expected):
+    _install(monkeypatch, nominated=(), rescued=(49154,), fail_at="connect",
+             legacy_bridge=bridge)
+    key = OwnerKey("11111111-2222-4333-8444-555555555555", "ab" * 16)
+    with pytest.raises(probe.ProbeFailure) as caught:
+        probe.probe("192.0.2.10", "", "", key)
+    assert caught.value.error_key == expected

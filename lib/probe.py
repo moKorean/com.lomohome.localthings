@@ -7,7 +7,13 @@ import zlib
 from uuid import UUID
 
 import cbor2
-from smartthings_local.errors import AuthenticationError, SessionError
+from smartthings_local.errors import (
+    AuthenticationError,
+    EndpointError,
+    HandshakeRefusedError,
+    PeerInitiatedHandshakeError,
+    SessionError,
+)
 from smartthings_local.protocol.dtls_session import DtlsCoapSession
 
 from .const import (
@@ -44,6 +50,15 @@ def peer_holds_stale_session(exc: BaseException) -> bool:
     """Whether `exc` is the appliance rejecting a handshake it has stale state for."""
     text = str(exc).lower()
     return any(alert in text for alert in _STALE_PEER_ALERTS)
+
+
+def refused_handshake(exc: BaseException) -> bool:
+    """Whether the appliance answered the handshake and turned it down.
+
+    Wider than the above, which also decides when to try another source port.
+    """
+    return (isinstance(exc, (HandshakeRefusedError, PeerInitiatedHandshakeError))
+            or peer_holds_stale_session(exc))
 
 
 class ProbeFailure(ConnectionError):
@@ -87,6 +102,9 @@ OWNER_KEY_REQUIRED = _ERR_OWNER_KEY
 _ERR_KEY_REFUSED = "error.owner_key_refused"
 _ERR_KEY_SILENT = "error.owner_key_no_answer"
 _ERR_KEY_UNREADABLE = "error.owner_key_unreadable"
+
+# What a failed handshake raises when nothing came back. Anything else is an answer.
+_SILENCE = (TimeoutError, EndpointError, ConnectionRefusedError)
 
 # Failures worth spelling out for an address the user did not ask about.
 NAMED_IN_DISCOVERY = frozenset({_ERR_OWNER_KEY})
@@ -508,6 +526,8 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
 
     tried = 0
     refused = False
+    spoke = False       # some port took part in a handshake, if only to refuse it
+    live = False        # some port was seen to speak DTLS
     for port in candidates():
         tried += 1
         # Confirm the port before paying for a handshake, and only when it is
@@ -519,9 +539,11 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
         # preferred ports exist precisely because a liveness verdict was wrong
         # once (reference #192, a segregated VLAN), and replacing one such verdict
         # with another would put that case back.
-        if port not in rescued and speaks_dtls(host, port) is False:
+        verdict = None if port in rescued else speaks_dtls(host, port)
+        if verdict is False:
             unreachable += 1
             continue
+        live = live or verdict is True
         # Source-port escalation is nested inside the destination loop rather than
         # wrapped around it: an appliance holding a stale association rejects every
         # destination port identically, so retrying all of them on the same source
@@ -533,6 +555,7 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
                 return attempt_once(port, source_attempt)
             except Exception as exc:
                 last_error = exc
+                spoke = spoke or not isinstance(exc, _SILENCE)
                 if not peer_holds_stale_session(exc):
                     break
         if (owner_key is not None and isinstance(last_error, TimeoutError)
@@ -543,6 +566,7 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
                 return attempt_once(port, None)
             except Exception as exc:
                 last_error = exc
+                spoke = spoke or not isinstance(exc, _SILENCE)
         if owner_key is not None and refuses_owner_key(last_error):
             refused = True
     report(stage="cause")
@@ -560,9 +584,12 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
             _ERR_OWNER_KEY, host=host,
             detail=f"{host} accepts a pre-shared owner key and no certificate "
                    f"(advertised {advertised}): {last_error}")
-    if last_error is None and unreachable:
+    # The sweep hands over the two historical ports whatever it found, so silence from
+    # those alone is the same as having found none.
+    nothing_there = owner_key is None and not (advertised or answered or spoke or live)
+    if nothing_there or (last_error is None and unreachable):
         raise _no_port_failure(
-            host, _ERR_NO_DTLS,
+            host, _ERR_NO_DTLS if unreachable else _ERR_NO_RESPONSE,
             f"No DTLS server on {host} in "
             f"{PROBE_PORT_RANGE[0]}-{PROBE_PORT_RANGE[-1]}",
         )
@@ -572,9 +599,13 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
     # connection that never got up, which usually clears by itself. Silence and a
     # refusal are told apart, because an appliance that answers is not switched off.
     key = (_ERR_CERTIFICATE if answered
-           else _ERR_HANDSHAKE_TIMEOUT if isinstance(last_error, TimeoutError)
-           else _ERR_HANDSHAKE)
+           else _ERR_HANDSHAKE if spoke
+           else _ERR_HANDSHAKE_TIMEOUT)
     if owner_key is not None:
+        if not (advertised or answered or spoke or live) and legacy_bridge_open(host):
+            raise ProbeFailure(
+                _ERR_LEGACY_BRIDGE, host=host,
+                detail=f"TCP {LEGACY_BRIDGE_PORT} is open — legacy bridge: {last_error}")
         key = (_ERR_KEY_UNREADABLE if answered
                else _ERR_KEY_REFUSED if refused
                else _ERR_KEY_SILENT if isinstance(last_error, TimeoutError)

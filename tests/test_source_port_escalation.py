@@ -183,7 +183,7 @@ def test_a_rescued_preferred_port_is_never_second_guessed():
         if isinstance(node, ast.FunctionDef) and node.name == "probe"
     )
     body = ast.unparse(function)
-    assert "port not in rescued and speaks_dtls" in body, (
+    assert "None if port in rescued else speaks_dtls" in body, (
         "the gate is applied to the rescued ports too"
     )
 
