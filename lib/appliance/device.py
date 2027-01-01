@@ -1451,6 +1451,11 @@ answers none is a different case, and the living-room air conditioner here
             capability=self._label(spec.capability),
             value=self._label_value(spec.capability, value)))
 
+    def _shown(self, capability: str):
+        """What Homey shows, or None without the capability, for which it raises."""
+        return (self.get_capability_value(capability)
+                if self.has_capability(capability) else None)
+
     def _refusal(self, capability: str, value) -> str:
         """That the appliance refused, with the one circumstance most likely to be why.
 
@@ -1460,8 +1465,8 @@ answers none is a different case, and the living-room air conditioner here
         text = i18n.translate(
             "error.write_rejected", self._language,
             capability=self._label(capability), value=self._label_value(capability, value))
-        mode = self.get_capability_value("localthings_ac_mode")
-        if self.get_capability_value("localthings_smart_control") is False:
+        mode = self._shown("localthings_ac_mode")
+        if self._shown("localthings_smart_control") is False:
             hint = i18n.translate("error.smart_control_off", self._language)
         elif mode and capability not in ("localthings_ac_mode", "onoff"):
             hint = i18n.translate(

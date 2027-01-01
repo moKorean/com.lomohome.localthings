@@ -45,11 +45,23 @@ def air_conditioner(build):  # noqa: F811
             "x.com.samsung.da.modes": "0",
             "x.com.samsung.da.supportedModes": ["0", "1", "2", "3", "4"],
             "x.com.samsung.da.modesName": ["Auto", "Low", "Mid", "High", "Turbo"]}
-        device = build(unit)
+        device = _like_homey(build(unit))
         device._language = language
         device.shown["localthings_ac_mode"] = mode
         return device
     return make
+
+
+def _like_homey(device):
+    """Homey raises for a capability the device was not given, rather than saying None."""
+    def value(capability):
+        if capability not in device.shown:
+            raise LookupError(f"No capability found with ID: {capability}")
+        return device.shown[capability]
+
+    device.get_capability_value = value
+    device.has_capability = lambda capability: capability in device.shown
+    return device
 
 
 def _failure(device, capability, value) -> str:
@@ -92,7 +104,7 @@ def test_a_washer_with_smart_control_off_says_where_to_turn_it_on(
         build, smart_control, said, language, words):  # noqa: F811
     unit = _refusing(_AirConditioner(), WriteRefused("POST /operational/state/vs/0 -> 4.00"))
     unit.resources["/operational/state/vs/0"] = {"x.com.samsung.da.state": "Ready"}
-    device = build(unit)
+    device = _like_homey(build(unit))
     device._registry, device._language = appliances.WASHER, language
     device.shown = {"localthings_smart_control": smart_control}
     text = _failure(device, "localthings_cycle_control", "start")
