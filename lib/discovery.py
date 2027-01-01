@@ -23,11 +23,24 @@ import asyncio
 import contextlib
 import ipaddress
 import socket
+import weakref
 
 from .const import PLAINTEXT_PORTS, PROBE_PORT_RANGE
 
 REPLY_TIMEOUT_S = 1.0
 CONCURRENCY = 192
+
+# {event loop: {host: lock}}. See `turn`.
+_TURNS = weakref.WeakKeyDictionary()
+
+
+def turn(host: str) -> asyncio.Lock:
+    """Held by whoever connects to `host` outside the session of its own device.
+
+    The source port is chosen by address, so two at once take each other's answers.
+    """
+    locks = _TURNS.setdefault(asyncio.get_running_loop(), {})
+    return locks.setdefault(host, asyncio.Lock())
 
 
 def local_subnet(default: str = "192.168.1") -> tuple[str, str]:

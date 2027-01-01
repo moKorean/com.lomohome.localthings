@@ -351,13 +351,17 @@ address changes:
 - After three consecutive failed polls the app sweeps your Homey's subnet, and the one
   the appliance was on if that is another, finds the appliance
   **whose serial matches** and updates itself. No re-pairing.
+- One that is not found, because it is off or not back on the network yet, is searched for
+  again after 5 minutes and then ever more rarely, down to once an hour, until it answers.
+  **Repair** searches at once. No restart of the app is needed. This does not cover an
+  appliance that reports no usable serial number, or a TV that is off.
 - The serial is checked on every poll, so **two identical units that swap addresses
   cannot end up driving each other** — the app fails rather than binding to the wrong
   appliance.
 - The IP, port and connection status in the device's advanced settings always reflect
   reality.
 
-Relocation takes a minute or two, during which the device is unavailable. Reserving a
+Relocation takes a few minutes, during which the device is unavailable. Reserving a
 **static lease** on your router avoids the path entirely.
 
 ## Starting a washing machine from a Flow

@@ -230,6 +230,14 @@ CONFIRM_ATTEMPTS = 2
 # briefly busy, and a full sweep is far more expensive than waiting one interval.
 RELOCATE_AFTER_FAILURES = 3
 
+# How long until the next search after one that did not find the appliance, doubling up to
+# the second figure. One search is not enough: an appliance that is off, or not back on
+# the network yet, is not there to be found, and can return at a new address hours later
+# (issue #21). Each asks every address of the subnet, so one that stays off must not
+# cause them often.
+RELOCATE_AGAIN_S = 300.0
+RELOCATE_AGAIN_MAX_S = 3600.0
+
 # How many consecutive poll failures before the device is shown as unavailable.
 #
 # One above RELOCATE_AFTER_FAILURES, so relocation gets its attempt first — marking

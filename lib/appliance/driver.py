@@ -114,9 +114,6 @@ class _Job:
         if attempt == self._attempt:
             self._task = None
 
-# {event loop: {host: lock}} of every driver here. See `ApplianceDriver._turn`.
-_TURNS = weakref.WeakKeyDictionary()
-
 
 class ApplianceDriver(driver.Driver):
     # Which of the registry's types this driver pairs.
@@ -607,8 +604,7 @@ class ApplianceDriver(driver.Driver):
     @contextlib.asynccontextmanager
     async def _turn(self, host: str, report=None):
         """Held while one of the drivers connects to `host`, from the same source port."""
-        locks = _TURNS.setdefault(asyncio.get_running_loop(), {})
-        lock = locks.setdefault(host, asyncio.Lock())
+        lock = discovery.turn(host)
         if lock.locked() and report is not None:
             report(stage="waiting")
         async with lock:

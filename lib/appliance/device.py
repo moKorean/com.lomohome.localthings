@@ -16,6 +16,7 @@ import contextlib
 import copy
 import functools
 import time
+import weakref
 
 from homey import device
 
@@ -23,6 +24,7 @@ from lib import compat, discovery, i18n, probe, registry
 from lib.const import (
     CONFIRM_ATTEMPTS,
     CONFIRM_WAIT_S,
+    DRIVERS,
     OBSERVE_GRACE_S,
     OBSERVE_REFRESH_S,
     OBSERVE_RETRY_S,
@@ -31,6 +33,8 @@ from lib.const import (
     OBSERVE_SWEEP_INTERVAL_S,
     POLL_INTERVAL_S,
     RELOCATE_AFTER_FAILURES,
+    RELOCATE_AGAIN_MAX_S,
+    RELOCATE_AGAIN_S,
     SETTING_LEAF_CERT,
     SETTING_LEAF_KEY,
     STORE_EPHEMERAL_PORT,
@@ -53,6 +57,9 @@ from lib.session import Session, WriteRefused
 ITEMS_FIELD = "x.com.samsung.da.items"
 OPTIONS_FIELD = "x.com.samsung.da.options"
 ITEM_ID = "x.com.samsung.da.id"
+
+# {event loop: lock}, held by the one device that is searching the network.
+_SEARCHING = weakref.WeakKeyDictionary()
 
 
 def _replaces_on_notify(href: str) -> bool:
@@ -676,11 +683,14 @@ answers none is a different case, and the living-room air conditioner here
             try:
                 await self._poll_once()
                 self._failures = 0
+                self._relocate_wait, self._relocate_after = RELOCATE_AGAIN_S, None
                 delay = self._poll_interval()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 self._failures += 1
+                if self._failures == 1:
+                    self._lost_at = time.monotonic()
                 delay = min(self._poll_interval() * min(self._failures, 6), 300)
                 self.log(
                     f"poll failed ({self._failures}): {exc}; retrying in {delay:.0f}s"
@@ -702,9 +712,9 @@ answers none is a different case, and the living-room air conditioner here
                 # put protocol internals on a tile for something self-healing.
                 if self._failures >= UNAVAILABLE_AFTER_FAILURES:
                     await self.set_unavailable(self._unavailable_reason(exc))
-                # Asked on every failure, not once like the search below: the port
-                # moves with a power cycle, so an appliance that comes back after a
-                # day unplugged is on a new one long after the third failure.
+                # Asked on every failure, unlike the search below, which costs far more:
+                # the port moves with a power cycle, so an appliance that comes back
+                # after a day unplugged is on a new one long after the third failure.
                 try:
                     if await self._follow_moved_port():
                         delay = 1.0
@@ -714,12 +724,16 @@ answers none is a different case, and the living-room air conditioner here
                 except Exception as move_error:
                     self.log(f"looking for a moved port failed: {move_error}")
                 # Repeated failure is what a DHCP move looks like from here, so
-                # search for the appliance by serial before settling into backoff.
-                if self._failures == RELOCATE_AFTER_FAILURES:
+                # search for the appliance by serial before settling into backoff, and
+                # again now and then for as long as it stays away.
+                if self._failures >= RELOCATE_AFTER_FAILURES:
                     try:
-                        if await self._relocate():
+                        if await self._relocate_if_due():
                             delay = 1.0
                             self._failures = 0
+                        elif self._relocate_after is None:
+                            # Another device is searching. Its turn comes soon.
+                            delay = min(delay, self._poll_interval())
                     except Exception as relocate_error:
                         self.log(f"relocation failed: {relocate_error}")
             await asyncio.sleep(delay)
@@ -997,10 +1011,14 @@ answers none is a different case, and the living-room air conditioner here
         if credentials is None:
             return False
         self.log(f"{self._host} now advertises {moved} instead of {self._port}")
-        # The probe binds the source port this session is pinned to.
-        await self._session.close()
-        result = await loop.run_in_executor(
-            None, self.probe_call, self._host, *credentials)
+        host = self._host
+        async with discovery.turn(host):
+            if self._host != host:
+                return True             # Repair was quicker
+            # The probe binds the source port this session is pinned to.
+            await self._session.close()
+            result = await loop.run_in_executor(
+                None, self.probe_call, self._host, *credentials)
         if self._identity_is_verifiable() and str(result["serial"]) != self._serial:
             self.log(f"{self._host} is a different appliance now; not following it")
             self._not_ours = (self._host, moved)
@@ -1009,14 +1027,58 @@ answers none is a different case, and the living-room air conditioner here
         await self.move_to(self._host, result["port"])
         return True
 
+    # When polls began to fail, and when this appliance last answered to its serial.
+    _lost_at = 0.0
+    _confirmed_at = 0.0
+    # When the next search may begin, None before the first one since it last answered,
+    # and how long to wait after that one.
+    _relocate_after: float | None = None
+    _relocate_wait = RELOCATE_AGAIN_S
+
+    async def _relocate_if_due(self) -> bool:
+        """Search for this appliance, unless it was done lately or another device is at it.
+
+        Appliances that were moved together are lost together. One that finds another
+        searching comes back at its next failed poll, rather than keep its own polls
+        waiting for a search that can take minutes.
+        """
+        searching = _SEARCHING.setdefault(asyncio.get_running_loop(), asyncio.Lock())
+        if searching.locked() or (
+                self._relocate_after is not None and time.monotonic() < self._relocate_after):
+            return False
+        async with searching:
+            try:
+                return await self._relocate()
+            finally:
+                self._relocate_after = time.monotonic() + self._relocate_wait
+                self._relocate_wait = min(2 * self._relocate_wait, RELOCATE_AGAIN_MAX_S)
+
+    def _settled_hosts(self) -> set:
+        """Addresses where another paired appliance has proved to be since this one was lost.
+
+        A probe there would take the source port of its live session, at every search.
+        One that is failing itself is not counted: the two may have swapped addresses. Nor
+        is one without a usable serial, which could not tell if it were talking to this
+        one, nor one whose proof is old: a TV that went dark counts as polled.
+        """
+        since = max(self._lost_at, time.monotonic() - 2 * OBSERVE_SWEEP_INTERVAL_S)
+        devices = []
+        for driver_id in DRIVERS:
+            with contextlib.suppress(Exception):
+                devices += self.homey.drivers.get_driver(driver_id).get_devices()
+        return {
+            other._host for other in devices
+            if isinstance(other, ApplianceDevice) and other is not self
+            and getattr(other, "_failures", 1) == 0 and other._confirmed_at > since}
+
     async def _relocate(self) -> bool:
         """Find this appliance again after its address changed.
 
         Identity is the serial, not the address, so a DHCP move is recoverable
-        without re-pairing. Sweeping is cheap; the handshake per candidate is not, so
-        candidates already known to be paired elsewhere are not re-probed here —
-        being wrong about that would only cost time, whereas skipping the serial
-        check would risk binding to the wrong appliance.
+        without re-pairing. Sweeping is cheap; the handshake per candidate is not, and it
+        disturbs whoever is connected there, so addresses known to be another appliance's
+        are left out. Being wrong about that costs time until the next search, whereas
+        skipping the serial check would risk binding to the wrong appliance.
         """
         credentials = await self._probe_args()
         if credentials is None:
@@ -1025,30 +1087,38 @@ answers none is a different case, and the living-room air conditioner here
             self.log("cannot relocate: this appliance reports no usable serial")
             return False
 
-        self.log(f"looking for {self._serial} after losing {self._host}")
+        lost = self._host
+        self.log(f"looking for {self._serial} after losing {lost}")
         try:
-            candidates = await discovery.sweep_for(self._host)
+            candidates = await discovery.sweep_for(lost)
         except Exception as exc:
             self.log(f"relocation sweep failed: {exc}")
             return False
 
         loop = asyncio.get_running_loop()
         for host, _port in candidates:
-            if host == self._host:
+            if host == lost or host in self._settled_hosts():
                 continue
-            try:
-                result = await loop.run_in_executor(
-                    None, self.probe_call, host, *credentials
-                )
-            except Exception:
-                continue
+            async with discovery.turn(host):
+                if self._host != lost:
+                    return True         # Repair was quicker
+                try:
+                    result = await loop.run_in_executor(
+                        None, self.probe_call, host, *credentials
+                    )
+                except Exception:
+                    continue
             if str(result["serial"]) != self._serial:
                 continue
+            if self._host != lost:
+                return True
             self.log(f"found at {host}:{result['port']}; updating")
             await self.adopt_access(result)
             await self.move_to(host, result["port"])
             return True
 
+        if self._host != lost:
+            return True
         self.log(f"{self._serial} not found on the network")
         return False
 
@@ -1095,6 +1165,7 @@ answers none is a different case, and the living-room air conditioner here
                 raise RuntimeError(i18n.translate(
                     "error.wrong_device", self._language,
                     host=self._host, expected=self._serial, found=seen))
+            self._confirmed_at = time.monotonic()
 
         if self._registry is None:
             self._device_types = await self._read_device_types()
