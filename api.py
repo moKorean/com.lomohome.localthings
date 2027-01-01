@@ -14,11 +14,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from lib import cert, compat, credentials, i18n, support
 from lib.const import (
+    DRIVERS,
     SETTING_PAIR_ENV,
     SETTING_UI_LANGUAGE,
 )
-
-DRIVERS = ("appliance", "soundbar", "tv")
 
 
 async def _run(fn, *args):
@@ -61,10 +60,16 @@ def _log(homey, message: str) -> None:
                 pass
 
 
-def _devices(homey) -> list:
-    """Every paired device, whichever driver it belongs to."""
-    return [device for driver in DRIVERS
-            for device in homey.drivers.get_driver(driver).get_devices()]
+def _devices(homey) -> tuple[list, list]:
+    """(every paired device, what went wrong with a driver). One that fails must not hide
+    the devices of the others."""
+    devices, failed = [], []
+    for driver in DRIVERS:
+        try:
+            devices += homey.drivers.get_driver(driver).get_devices()
+        except Exception as exc:
+            failed.append(f"{driver}: {type(exc).__name__}: {exc}")
+    return devices, failed
 
 
 async def _stored(homey) -> tuple[str, str]:
@@ -230,12 +235,8 @@ async def resources(homey, **kwargs):
     params = _params(kwargs)
     wanted = str(params.get("host") or "").strip()
     raw = str(params.get("raw") or "").strip().lower() in ("1", "true", "yes")
-    try:
-        devices = _devices(homey)
-    except Exception as exc:
-        return {"error": f"{type(exc).__name__}: {exc}"}
-
-    out = {}
+    devices, failed = _devices(homey)
+    out = {f"error-{index}": error for index, error in enumerate(failed)}
     for device in devices:
         try:
             host = (device.get_store() or {}).get("host")
@@ -287,15 +288,12 @@ async def write_resource(homey, **kwargs):
     if not host or not path or not isinstance(body, dict):
         return {"error": "host, path and a JSON object body are all required"}
 
-    try:
-        devices = _devices(homey)
-    except Exception as exc:
-        return {"error": f"{type(exc).__name__}: {exc}"}
+    devices, failed = _devices(homey)
     device = next(
         (d for d in devices if str((d.get_store() or {}).get("host")) == host), None
     )
     if device is None:
-        return {"error": f"no paired appliance at {host}"}
+        return {"error": "; ".join([f"no paired appliance at {host}", *failed])}
 
     segments = [s for s in path.strip("/").split("/") if s]
     session = getattr(device, "_session", None)
@@ -343,11 +341,7 @@ async def read_resource(homey, **kwargs):
         return {"error": "path is required"}
     segments = [s for s in path.strip("/").split("/") if s]
 
-    try:
-        devices = _devices(homey)
-    except Exception as exc:
-        return {"error": f"{type(exc).__name__}: {exc}"}
-
+    devices, failed = _devices(homey)
     out = {}
     for device in devices:
         host = str((device.get_store() or {}).get("host") or "")
@@ -367,8 +361,18 @@ async def read_resource(homey, **kwargs):
                 entry["error"] = f"{type(exc).__name__}: {exc}"
         out[device.get_name()] = entry
     if not out:
-        return {"error": f"no paired appliance at {wanted}" if wanted else "no devices"}
+        return {"error": "; ".join(
+            [f"no paired appliance at {wanted}" if wanted else "no devices", *failed])}
     return out
+
+
+# What somebody is watching or listening to. A report says only whether it is known.
+_PRIVATE_VALUES = frozenset({
+    "speaker_track", "speaker_artist", "localthings_tv_app", "localthings_tv_channel"})
+
+
+def _shown(capability: str, value):
+    return support.REDACTED if value and capability in _PRIVATE_VALUES else value
 
 
 def _device_report(homey) -> list:
@@ -377,12 +381,8 @@ def _device_report(homey) -> list:
     The mode decision is only logged otherwise, and reading app logs means running
     a dev session — which replaces the installed app and removes it when it ends.
     """
-    try:
-        devices = _devices(homey)
-    except Exception as exc:
-        return [f"unavailable: {type(exc).__name__}: {exc}"]
-
-    report = []
+    devices, failed = _devices(homey)
+    report = [f"unavailable: {error}" for error in failed]
     for device in devices:
         entry = {}
         for label, get in (
@@ -426,7 +426,8 @@ def _device_report(homey) -> list:
             # capability holds the value the appliance reports" are different
             # claims, and only the second one is what the user sees on the tile.
             ("values", lambda d=device: {
-                c: d.get_capability_value(c) for c in sorted(d.get_capabilities() or ())
+                c: _shown(c, d.get_capability_value(c))
+                for c in sorted(d.get_capabilities() or ())
             }),
         ):
             try:

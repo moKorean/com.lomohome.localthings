@@ -37,10 +37,12 @@ _UNIT_FIELD_EXACT = (
     "ipaddress",
     "uuid",
     "di",
-    # The rest arrived with the 2027-01-01 reference sync. `n` is a device's
-    # owner-set name, `tnn`/`cd` are wificonf's network name and passphrase, and the
-    # others are a soundbar's group and nearby speakers, named by their owners.
+    # The rest arrived with the 2027-01-01 reference sync. `n` is a device's owner-set
+    # name and `dn` the same again, `tnn`/`cd` are wificonf's network name and
+    # passphrase, and the others are a soundbar's group and nearby speakers, named by
+    # their owners.
     "n",
+    "dn",
     "tnn",
     "cd",
     "nick",
@@ -79,7 +81,12 @@ _UNIT_FIELD_EXACT = (
     "mapuuid",
     "logid",
     "sessionid",
+    "addressinfo",       # all four radios of a TV, as {wifi, bt, ble, p2p}
 )
+# What somebody watches or types, under the TV's own prefix.
+_TV_PRIVATE = ("title", "subtitle", "text", "thumbnailpath", "thumbnail")
+# A soundbar lists what was connected to it, often a phone named after its owner.
+_CONNECTION_ROW = ("name", "ip", "groupname")
 
 # Matched anywhere in the field name: credentials and account data, where missing a
 # new spelling costs the user far more than hiding one field costs a report. A
@@ -141,12 +148,14 @@ _BOARD_STRING = re.compile(r"^([^|]*\|[^|]*\|)[0-9A-Fa-f]{16,}(?=\(|$)")
 
 # Two identifiers worth recognising wherever they land, because some resources carry
 # a JSON document inside one string and its keys are not the ones above.
-_MAC_VALUE = re.compile(r"\b(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b")
+# With colons four pairs are enough, as in the reference.
+_MAC_VALUE = re.compile(
+    r"\b(?:(?:[0-9a-fA-F]{2}[:-]){5}|(?:[0-9a-fA-F]{2}:){3,4})[0-9a-fA-F]{2}\b")
 _EMAIL_VALUE = re.compile(r"[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}\b")
 # For an embedded document too damaged to parse.
 _EMBEDDED_SECRET = re.compile(
     rf'("(?:[^"]*(?:{"|".join(_SENSITIVE_SUBSTRINGS)})[^"]*'
-    rf'|(?:[^"]*\.)?(?:{"|".join(_UNIT_FIELD_EXACT)}))"\s*:\s*)'
+    rf'|[^"]*mac|[^"]*_(?:dsn|sn)|(?:[^"]*\.)?(?:{"|".join(_UNIT_FIELD_EXACT)}))"\s*:\s*)'
     r'(?:"(?:[^"\\]|\\.)*"?|[^\s",}\]]+)',
     re.IGNORECASE,
 )
@@ -160,7 +169,9 @@ def _is_unit_field(name: str) -> bool:
     return (
         tail in _UNIT_FIELD_EXACT
         or tail.startswith(_UNIT_FIELD_PREFIXES)
-        or tail.endswith("mac")      # wifimac, ethmac, btmac, p2pmac, zigbeeMac
+        or tail.endswith(("mac", "_dsn", "_sn"))    # wifimac, zigbeeMac, product_dsn
+        or lowered.endswith("networkaudio.name")
+        or (".samsung.tv." in lowered and tail in _TV_PRIVATE)
         or any(part in lowered for part in _SENSITIVE_SUBSTRINGS)
     )
 
@@ -183,8 +194,9 @@ def redact(value):
     """Deep copy of `value` with per-unit identifiers replaced."""
     if isinstance(value, dict):
         out = {}
+        row = "connectionType" in value
         for key, item in value.items():
-            if _is_unit_field(key):
+            if _is_unit_field(key) or (row and str(key).lower() in _CONNECTION_ROW):
                 out[key] = REDACTED if item not in (None, "", [], {}) else item
             elif str(key).rsplit(".", 1)[-1].lower() == "modelnum" and isinstance(item, str):
                 out[key] = _MODEL_NUM.sub(rf"\g<1>{REDACTED}", item)

@@ -37,6 +37,9 @@ def dumps(kind: str) -> list[str]:
     return sorted(p.name[:-len("_device.json")] for p in DUMPS.glob(f"{kind}_*_device.json"))
 
 
+REFUSED = {"controlResponse": {"result": False}}
+
+
 class Unit(Appliance):
     """Serves each resource on its own and no `/device/0`, like all of these boards."""
 
@@ -46,6 +49,7 @@ class Unit(Appliance):
                           "/oic/p": {"mnmo": MODEL, "pi": "x"}},
                          device0="missing", **kwargs)
         self.posts, self.stubborn, self.refuses, self.deaf = [], set(), {}, False
+        self.subscribed = []        # which nothing here may ever do
 
     def answer(self, href, query):
         if self.deaf:
@@ -63,13 +67,14 @@ class Unit(Appliance):
             if self.deaf:
                 raise TimeoutError("no answer")
             if href in self.refuses:
-                return self.refuses[href], b""
+                said = self.refuses[href]
+                return (said, b"") if isinstance(said, int) else (0x44, cbor2.dumps(said))
             if href not in self.stubborn:
                 self.take(href, body)
             return 0x44, b""
 
         def subscribe(path, **_):
-            raise AssertionError(f"subscribed to {path}")
+            self.subscribed.append(path)
 
         library.post, library.subscribe = post, subscribe
         return library
@@ -239,7 +244,13 @@ def text(key, **values):
 
 @pytest.fixture
 def av(modules, reach, monkeypatch):  # noqa: F811
-    """`reach`, with what lib.av needs in place and no wait before reading back."""
+    """`reach`, with what lib.av needs in place, no wait before reading back, and no
+    network to search."""
+    from lib.av import search
     from lib.av.device import AvDevice
+    monkeypatch.setattr(search, "moved", lambda host, port, quick=False: [])
+    monkeypatch.setattr(search, "refuses", lambda host, port: False)
+    monkeypatch.setattr(search, "is_up", lambda host: False)
+    monkeypatch.setattr(search, "find", lambda *_: pytest.fail("searched every port"))
     monkeypatch.setitem(AvDevice._confirm_write.__globals__, "CONFIRM_WAIT_S", 0)
     return reach

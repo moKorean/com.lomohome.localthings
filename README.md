@@ -91,6 +91,8 @@ Appliance. Type the address and the key.
   that stops answering and that the app cannot wake is shown as unavailable, not as off.
 - A TV switched off is not searched for at a new address. If your router gave it one, open
   **Repair**.
+- Some soundbars listen on a different port after every power cut and do not say which. The
+  app then asks all of them, which takes up to five minutes while adding or repairing.
 - Dumps exist for TVs from 2018 to 2024 and for bars from 2021 to 2026. A model in between
   is likely to work and not certain to.
 

@@ -83,6 +83,9 @@ class Spec:
     # A command that acts on the current state, such as "next track": nothing to read
     # back, and never sent twice.
     relative: bool = False
+    # resources -> whether a write has anything to act on right now. For one that is
+    # acknowledged and then does nothing.
+    ready: Callable[[dict], bool] | None = None
 
     @property
     def writable(self) -> bool:

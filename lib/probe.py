@@ -139,6 +139,9 @@ NAMED_IN_DISCOVERY = frozenset({_ERR_OWNER_KEY})
 # docs/BACKLOG.md for what porting it would take; this app does not speak it.
 LEGACY_BRIDGE_PORT = 8888
 
+# {host: ports} to try ahead of everything else, while lib/av/search.py has some.
+SEARCHED: dict[str, list[int]] = {}
+
 
 def advertised_ports(host: str) -> list[int]:
     """Secure ports `host` names in its own unauthenticated directory, or [].
@@ -558,7 +561,8 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
     last_error = None
     unreachable = 0
     answered: set[int] = set()
-    advertised = advertised_ports(host)
+    advertised = list(dict.fromkeys(
+        [*SEARCHED.get(host, ()), *advertised_ports(host)]))
     named = [port for port in advertised if port != MULTICAST_SECURE_PORT]
     rescued: list[int] = []
 

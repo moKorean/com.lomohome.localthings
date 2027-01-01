@@ -17,6 +17,7 @@ from homey import driver
 
 from lib import cert, compat, discovery, i18n, probe, registry, support
 from lib.const import (
+    DRIVERS,
     SETTING_LEAF_CERT,
     SETTING_LEAF_KEY,
     SETTING_PAIR_ENV,
@@ -110,6 +111,9 @@ class _Job:
     def _drop(self, attempt) -> None:
         if attempt == self._attempt:
             self._task = None
+
+# {event loop: {host: lock}} of every driver here. See `ApplianceDriver._turn`.
+_TURNS = weakref.WeakKeyDictionary()
 
 
 class ApplianceDriver(driver.Driver):
@@ -580,8 +584,8 @@ class ApplianceDriver(driver.Driver):
 
     @contextlib.asynccontextmanager
     async def _turn(self, host: str, report=None):
-        """Held while this driver connects to `host`."""
-        locks = self.__dict__.setdefault("_probing", {})
+        """Held while one of the drivers connects to `host`, from the same source port."""
+        locks = _TURNS.setdefault(asyncio.get_running_loop(), {})
         lock = locks.setdefault(host, asyncio.Lock())
         if lock.locked() and report is not None:
             report(stage="waiting")
@@ -702,12 +706,16 @@ class ApplianceDriver(driver.Driver):
         address changed via DHCP would still answer on a new one, and the serial is
         what actually identifies it — it is the device's data id, so pairing the
         same unit twice is impossible anyway; offering it is just misleading.
+
+        Of all the drivers: a search that connects to a paired TV takes its connection
+        away, since the source port is chosen by address.
         """
         hosts, serials = set(), set()
-        try:
-            devices = self.get_devices()
-        except Exception:
-            return hosts, serials
+        devices = []
+        for driver_id in DRIVERS:
+            with contextlib.suppress(Exception):
+                devices += (self.get_devices() if driver_id == self.DRIVER_ID else
+                            self.homey.drivers.get_driver(driver_id).get_devices())
         for device in devices:
             try:
                 store = device.get_store() or {}

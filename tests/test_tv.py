@@ -11,6 +11,7 @@ import pytest
 from av_unit import (  # noqa: F401
     DI,
     MANIFEST,
+    REFUSED,
     Flow,
     Unit,
     av,
@@ -294,6 +295,78 @@ def test_a_tv_switching_off_still_says_on_for_a_moment(air):
     assert unit.sent(tv.SWITCH) == [{"value": False}]
 
 
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("breaks,key", [
+    (lambda unit: unit.resources.pop(tv.SWITCH), "error.tv_service_offline"),
+    (lambda unit: unit.resources.update({tv.SWITCH: {"rt": ["x"]}}), "error.tv_unclear")])
+def test_turning_off_is_no_success_while_the_tv_may_be_on(air, breaks, key, known):
+    """Its service can be off, or its answer empty, with a picture on the screen."""
+    unit = Set()
+    air(unit)
+
+    async def steps(device):
+        if not known:
+            unit.standby()
+            await polls(device, 1)
+        breaks(unit)
+        unit.refuses[tv.SWITCH] = 0x80
+        with pytest.raises(RuntimeError) as refused:
+            await device._write("onoff", False)
+        expected = text("error.write_rejected", capability="Power", value="off")
+        assert str(refused.value) == (expected if known else text(key))
+        errors = await polls(device, 1)
+        assert device._unavailable_reason(errors[0]) == text(key)
+
+    run(steps)
+
+
+def test_silence_to_a_turn_off_means_off_only_where_the_tv_can_be_woken(air):
+    for mac, worked in ((MAC, True), ("00:00:00:00:00:00", False)):
+        unit = Set(mac=mac)
+        air(unit)
+
+        async def steps(device, unit=unit, worked=worked):
+            unit.deaf = True
+            if worked:
+                await device._write("onoff", False)
+            else:
+                with pytest.raises(RuntimeError) as refused:
+                    await device._write("onoff", False)
+                assert str(refused.value) == text("error.av_no_answer", host="192.0.2.10")
+            assert device.values["onoff"] is not worked
+
+        run(steps)
+
+
+def test_a_command_right_after_switching_off_is_refused(air):
+    """The TV says "on" for some seconds more and would even answer it."""
+    unit = Set()
+    unit.stubborn.add(tv.SWITCH)
+    air(unit)
+
+    async def steps(device):
+        await device._write("onoff", False)
+        with pytest.raises(RuntimeError) as refused:
+            await device._write("volume_set", 0.2)
+        assert str(refused.value) == text("error.tv_off")
+
+    run(steps)
+    assert not unit.sent(tv.AUDIO)
+
+
+def test_a_reading_from_before_it_went_off_is_dropped(air):
+    unit = Set()
+    air(unit)
+
+    async def steps(device):
+        before = dict(device._resources)
+        await device._write("onoff", False)
+        await device._apply(before)
+        assert (device.values["onoff"], device.values[CHANNEL]) == (False, "")
+
+    run(steps)
+
+
 @pytest.mark.parametrize("command", [
     lambda device: device._write("volume_set", 0.2), lambda device: device.tune("7"),
     lambda device: device.launch("home"), lambda device: device._write("channel_up", True)])
@@ -385,13 +458,13 @@ def test_a_tv_awake_in_standby_is_switched_on_by_its_switch(air):
 def test_a_tv_back_on_another_port_is_found_by_its_switch(air, monkeypatch):
     unit = Set()
     air(unit)
-    from lib import probe
+    from lib.av import search
 
     async def steps(device):
         live = 40123
         unit.handshake = lambda port, _kwargs: None if port == live else TimeoutError("x")
         await device._session.close()
-        monkeypatch.setattr(probe, "moved_ports", lambda host, port: (
+        monkeypatch.setattr(search, "moved", lambda host, port, quick=False: (
             [] if port == live else [live]))
         assert await polls(device, 1) == []
         assert device.store["port"] == live and device.values["onoff"] is True
@@ -402,7 +475,7 @@ def test_a_tv_back_on_another_port_is_found_by_its_switch(air, monkeypatch):
 def test_a_helper_that_refuses_the_key_does_not_take_the_port(air, monkeypatch):
     from smartthings_local.errors import SessionError
 
-    from lib import probe
+    from lib.av import search
     unit = Set()
     air(unit)
 
@@ -411,12 +484,180 @@ def test_a_helper_that_refuses_the_key_does_not_take_the_port(air, monkeypatch):
         unit.handshake = lambda port, _kwargs: (
             TimeoutError("x") if port == before else SessionError())
         await device._session.close()
-        monkeypatch.setattr(probe, "moved_ports", lambda host, port: [40123])
+        monkeypatch.setattr(search, "moved", lambda *_: [40123])
         await polls(device, 3)
         assert device.store["port"] == before
         assert device.values["onoff"] is False
 
     run(steps)
+
+
+def test_a_tv_back_on_another_port_is_found_while_it_is_turned_on(air, monkeypatch):
+    from lib.av import search
+    from lib.av import tv as module
+    unit = Set()
+    air(unit)
+    monkeypatch.setattr(module, "PORT_CHECK_AFTER_S", 0)
+
+    async def steps(device):
+        unit.deaf = True
+        await polls(device, 2)
+        unit.deaf = False
+        unit.handshake = lambda port, _kwargs: None if port == 40123 else TimeoutError("x")
+        await device._session.close()
+        hurried = []
+        monkeypatch.setattr(search, "moved", lambda host, port, quick=False: (
+            hurried.append(quick) or [40123]))
+        await device._write("onoff", True)
+        assert device.store["port"] == 40123 and hurried == [True]
+
+    run(steps)
+
+
+def test_everything_else_is_read_right_after_it_came_on(air):
+    unit = Set()
+    air(unit, woken_by=lambda: setattr(unit, "deaf", False))
+
+    async def steps(device):
+        unit.deaf = True
+        await polls(device, 2)
+        unit.take(tv.AUDIO, {"volume": 61})
+        await device._write("onoff", True)
+        assert device.values[CHANNEL] == ""
+        await asyncio.gather(*device._tasks)
+        assert device.values[CHANNEL] == "4 - News 24 HD"
+        assert device.values["volume_set"] == 0.61
+
+    run(steps)
+
+
+def test_a_turn_on_ends_when_a_poll_sees_the_tv_on(air, monkeypatch):
+    unit = Set()
+    air(unit)
+
+    async def steps(device):
+        unit.deaf = True
+        await polls(device, 2)
+        asked = []
+
+        async def look():
+            asked.append(1)
+            device._on = len(asked) > 1     # as a poll does that comes in between
+            return None, None
+
+        monkeypatch.setattr(device, "_look", look)
+        await device._write("onoff", True)
+        assert len(asked) == 2
+
+    run(steps)
+
+
+def test_a_turn_on_of_a_tv_still_switching_off_sends_the_packet_again(air, monkeypatch):
+    """The first one reaches it while it is still awake, and is ignored."""
+    unit = Set()
+
+    def wake():
+        if len(unit.packets) == 2:
+            unit.stubborn.clear()
+            unit.deaf = False
+
+    air(unit, woken_by=wake)
+
+    async def steps(device):
+        unit.stubborn.add(tv.SWITCH)            # says "on" until it has switched off
+        await device._write("onoff", False)
+        device._off_until -= 5.95               # most of the six seconds are over
+        unit.deaf = True
+        await device._write("onoff", True)
+        assert len(unit.packets) == 2
+        assert device.values["onoff"] is True
+
+    run(steps)
+
+
+def test_a_tv_that_falls_asleep_again_gets_another_packet(air):
+    """It was awake in standby, took the write and then went dark without coming on."""
+    unit = Set()
+    unit.stubborn.add(tv.SWITCH)
+
+    def wake():
+        if len(unit.packets) == 2:
+            unit.deaf = False
+            unit.take(tv.SWITCH, {"value": True})
+
+    air(unit, woken_by=wake)
+
+    async def steps(device):
+        unit.standby()
+        await polls(device, 1)
+        answer = unit.answer
+
+        def then_sleep(href, query):
+            if unit.sent(tv.SWITCH) and len(unit.packets) == 1:
+                raise TimeoutError("asleep")
+            return answer(href, query)
+
+        unit.answer = then_sleep
+        await device._write("onoff", True)
+        assert len(unit.packets) == 2 and device.values["onoff"] is True
+
+    run(steps)
+
+
+def test_a_switch_that_refuses_is_not_a_tv_that_came_on(air):
+    unit = Set()
+    unit.refuses[tv.SWITCH] = REFUSED
+    air(unit)
+
+    async def steps(device):
+        with pytest.raises(RuntimeError) as refused:
+            await device._write("onoff", False)
+        assert str(refused.value) == text(
+            "error.write_rejected", capability="Power", value="off")
+        assert device._on is True and device.values["onoff"] is True
+        unit.standby()
+        await polls(device, 1)
+        with pytest.raises(RuntimeError) as refused:
+            await device._write("onoff", True)
+        assert str(refused.value) == text("error.tv_not_on_yet")
+        assert device.values["onoff"] is False
+
+    run(steps)
+    assert len(unit.sent(tv.SWITCH)) > 2, "a refused write is not the last word in standby"
+
+
+def test_a_turn_on_that_meets_a_refused_key_says_so(air):
+    from smartthings_local.errors import SessionError
+    unit = Set()
+    air(unit)
+
+    async def steps(device):
+        unit.standby()
+        await polls(device, 1)
+        await device._session.close()
+        unit.handshake = lambda *_: SessionError()
+        with pytest.raises(RuntimeError) as refused:
+            await device._write("onoff", True)
+        assert str(refused.value) == text("error.owner_key_refused", host="192.0.2.10")
+        assert device._on is None
+
+    run(steps)
+
+
+def test_on_and_off_wait_for_each_other(air):
+    unit = Set()
+    air(unit, woken_by=lambda: setattr(unit, "deaf", False))
+
+    async def steps(device):
+        unit.deaf = True
+        await polls(device, 2)
+        turning_on = asyncio.create_task(device._write("onoff", True))
+        await asyncio.sleep(0)
+        await asyncio.gather(turning_on, device._write("onoff", False))
+        assert device.values["onoff"] is False
+
+    run(steps)
+    assert unit.sent(tv.SWITCH) == [{"value": False}]
 
 
 # --- commands ----------------------------------------------------------------
@@ -439,6 +680,64 @@ def test_what_a_control_sends(air, capability, value, href, body):
     air(unit)
     run(lambda device: device._write(capability, value))
     assert unit.posts == [(href, body)]
+
+
+@pytest.mark.parametrize("command,href", [
+    (lambda device: device._write("channel_up", True), tv.REMOTE),
+    (lambda device: device.tune("7"), tv.CHANNEL),
+    (lambda device: device.launch("home"), tv.LAUNCH)])
+def test_a_command_is_followed_up_and_its_refusal_reported(air, command, href):
+    unit = Set()
+    air(unit)
+
+    async def steps(device):
+        device._rereads.clear()
+        await command(device)
+        assert {tv.CHANNEL, tv.CONTENT, tv.INPUT} <= set(device._rereads)
+        for answer in (REFUSED, 0x85):
+            unit.refuses[href] = answer
+            with pytest.raises(RuntimeError) as refused:
+                await command(device)
+            assert str(refused.value).startswith("The appliance refused to set ")
+        unit.deaf = True
+        with pytest.raises(RuntimeError) as failed:
+            await command(device)
+        assert str(failed.value) == text("error.av_no_answer", host="192.0.2.10")
+
+    run(steps)
+
+
+def test_a_wired_tv_that_reports_only_wi_fi_is_woken_at_the_address_in_use(air):
+    unit = Set(mac="00:00:00:00:00:00")
+    air(unit)
+
+    async def steps(device):
+        assert "wake_macs" not in device.store
+        looked_up = []
+
+        class Arp:
+            async def get_mac(self, host):
+                looked_up.append(host)
+                return MAC
+
+        device.homey.arp = Arp()
+        await polls(device, 2)
+        assert device.store["wake_macs"] == [WIRED]
+        assert looked_up == ["192.0.2.10"], "once per address is enough"
+
+    run(steps)
+
+
+def test_it_is_never_subscribed_to(air):
+    unit = Set()
+    air(unit)
+
+    async def steps(device):
+        await polls(device, 3)
+        await device._write(INPUT, "HDMI2")
+
+    run(steps)
+    assert unit.subscribed == []
 
 
 def test_an_input_the_tv_does_not_list_is_refused(air):

@@ -390,9 +390,11 @@ def test_repair_says_why_when_the_appliance_did(driver, appliances, monkeypatch)
 @pytest.mark.parametrize("path", VIEWS, ids=lambda path: path.stem)
 def test_every_stage_has_words_and_every_job_is_collected_by_number(path):
     text = path.read_text()
-    source = (ROOT / "lib/probe.py").read_text() + (ROOT / "lib/appliance/driver.py").read_text()
+    source = "".join((ROOT / "lib" / name).read_text() for name in (
+        "probe.py", "appliance/driver.py", "av/search.py"))
     stages = set(re.findall(r'stage="(\w+)"', source))
-    assert {"ports", "connect", "read", "cause", "waiting", "checking"} == stages
+    assert {"ports", "connect", "read", "cause", "waiting", "checking",
+            "search"} == stages
     if "pair" in str(path):
         stages.discard("checking")      # only a repair searches through this job
     table = text.split("var OWNER_KEY_ONLY")[0]     # which only rewords some of them

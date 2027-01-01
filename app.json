@@ -913,6 +913,166 @@
       },
       {
         "title": {
+          "en": "Input changed",
+          "ko": "입력 변경됨"
+        },
+        "titleFormatted": {
+          "en": "Input changed",
+          "ko": "입력 변경됨"
+        },
+        "hint": {
+          "en": "Fires on a change, not on every reading that repeats the same value. It cannot tell who made the change: a Flow of your own, the remote, and the appliance's panel all look the same here. To act only on someone else's change, compare the value against what your Flow last set.",
+          "ko": "값이 바뀔 때만 실행됩니다. 같은 값을 다시 읽을 때는 실행되지 않습니다. 누가 바꿨는지는 구분하지 못합니다 — 내 Flow, 리모컨, 가전 본체 조작이 모두 똑같이 보입니다. 남이 바꾼 것에만 반응하려면 내 Flow가 마지막으로 지정한 값과 비교하세요."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_input"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "localthings_soundbar_input",
+            "type": "string",
+            "title": {
+              "en": "Input",
+              "ko": "입력"
+            }
+          }
+        ],
+        "id": "localthings_soundbar_input_changed"
+      },
+      {
+        "title": {
+          "en": "Sound mode changed",
+          "ko": "음향 모드 변경됨"
+        },
+        "titleFormatted": {
+          "en": "Sound mode changed",
+          "ko": "음향 모드 변경됨"
+        },
+        "hint": {
+          "en": "Fires on a change, not on every reading that repeats the same value. It cannot tell who made the change: a Flow of your own, the remote, and the appliance's panel all look the same here. To act only on someone else's change, compare the value against what your Flow last set.",
+          "ko": "값이 바뀔 때만 실행됩니다. 같은 값을 다시 읽을 때는 실행되지 않습니다. 누가 바꿨는지는 구분하지 못합니다 — 내 Flow, 리모컨, 가전 본체 조작이 모두 똑같이 보입니다. 남이 바꾼 것에만 반응하려면 내 Flow가 마지막으로 지정한 값과 비교하세요."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_sound_mode"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "localthings_soundbar_sound_mode",
+            "type": "string",
+            "title": {
+              "en": "Sound mode",
+              "ko": "음향 모드"
+            }
+          }
+        ],
+        "id": "localthings_soundbar_sound_mode_changed"
+      },
+      {
+        "title": {
+          "en": "App changed",
+          "ko": "앱 변경됨"
+        },
+        "titleFormatted": {
+          "en": "App changed",
+          "ko": "앱 변경됨"
+        },
+        "hint": {
+          "en": "Fires on a change, not on every reading that repeats the same value.",
+          "ko": "값이 바뀔 때만 실행됩니다. 같은 값을 다시 읽을 때는 실행되지 않습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=tv&capabilities=localthings_tv_app"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "localthings_tv_app",
+            "type": "string",
+            "title": {
+              "en": "App",
+              "ko": "앱"
+            }
+          }
+        ],
+        "id": "localthings_tv_app_changed"
+      },
+      {
+        "title": {
+          "en": "Channel changed",
+          "ko": "채널 변경됨"
+        },
+        "titleFormatted": {
+          "en": "Channel changed",
+          "ko": "채널 변경됨"
+        },
+        "hint": {
+          "en": "Fires on a change, not on every reading that repeats the same value.",
+          "ko": "값이 바뀔 때만 실행됩니다. 같은 값을 다시 읽을 때는 실행되지 않습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=tv&capabilities=localthings_tv_channel"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "localthings_tv_channel",
+            "type": "string",
+            "title": {
+              "en": "Channel",
+              "ko": "채널"
+            }
+          }
+        ],
+        "id": "localthings_tv_channel_changed"
+      },
+      {
+        "title": {
+          "en": "Input changed",
+          "ko": "입력 변경됨"
+        },
+        "titleFormatted": {
+          "en": "Input changed",
+          "ko": "입력 변경됨"
+        },
+        "hint": {
+          "en": "Fires on a change, not on every reading that repeats the same value. It cannot tell who made the change: a Flow of your own, the remote, and the appliance's panel all look the same here. To act only on someone else's change, compare the value against what your Flow last set.",
+          "ko": "값이 바뀔 때만 실행됩니다. 같은 값을 다시 읽을 때는 실행되지 않습니다. 누가 바꿨는지는 구분하지 못합니다 — 내 Flow, 리모컨, 가전 본체 조작이 모두 똑같이 보입니다. 남이 바꾼 것에만 반응하려면 내 Flow가 마지막으로 지정한 값과 비교하세요."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=tv&capabilities=localthings_tv_input"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "localthings_tv_input",
+            "type": "string",
+            "title": {
+              "en": "Input",
+              "ko": "입력"
+            }
+          }
+        ],
+        "id": "localthings_tv_input_changed"
+      },
+      {
+        "title": {
           "en": "Airflow direction changed",
           "ko": "풍향 변경됨"
         },
@@ -5182,6 +5342,259 @@
       },
       {
         "title": {
+          "en": "Active Voice Amplifier !{{is|is not}} on",
+          "ko": "액티브 보이스 앰프 !{{켜짐|꺼짐}}"
+        },
+        "titleFormatted": {
+          "en": "Active Voice Amplifier !{{is|is not}} on",
+          "ko": "액티브 보이스 앰프 !{{켜짐|꺼짐}}"
+        },
+        "hint": {
+          "en": "Checks the value as the appliance last reported it.",
+          "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_active_voice"
+          }
+        ],
+        "id": "soundbar_active_voice_is"
+      },
+      {
+        "title": {
+          "en": "Bass !{{is|is not}} at least [[value]]",
+          "ko": "저음 [[value]] !{{이상|미만}}"
+        },
+        "titleFormatted": {
+          "en": "Bass !{{is|is not}} at least [[value]]",
+          "ko": "저음 [[value]] !{{이상|미만}}"
+        },
+        "hint": {
+          "en": "Checks the value as the appliance last reported it.",
+          "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_bass"
+          },
+          {
+            "name": "value",
+            "type": "number",
+            "min": -6,
+            "max": 6,
+            "step": 1
+          }
+        ],
+        "id": "soundbar_bass_is"
+      },
+      {
+        "title": {
+          "en": "Input !{{is|is not}} [[value]]",
+          "ko": "입력 [[value]] !{{임|아님}}"
+        },
+        "titleFormatted": {
+          "en": "Input !{{is|is not}} [[value]]",
+          "ko": "입력 [[value]] !{{임|아님}}"
+        },
+        "hint": {
+          "en": "Checks the value as the appliance last reported it.",
+          "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_input"
+          },
+          {
+            "name": "value",
+            "type": "autocomplete"
+          }
+        ],
+        "id": "soundbar_input_is"
+      },
+      {
+        "title": {
+          "en": "Night mode !{{is|is not}} on",
+          "ko": "야간 모드 !{{켜짐|꺼짐}}"
+        },
+        "titleFormatted": {
+          "en": "Night mode !{{is|is not}} on",
+          "ko": "야간 모드 !{{켜짐|꺼짐}}"
+        },
+        "hint": {
+          "en": "Checks the value as the appliance last reported it.",
+          "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_night_mode"
+          }
+        ],
+        "id": "soundbar_night_mode_is"
+      },
+      {
+        "title": {
+          "en": "Rear speaker position !{{is|is not}} [[value]]",
+          "ko": "후면 스피커 위치 [[value]] !{{임|아님}}"
+        },
+        "titleFormatted": {
+          "en": "Rear speaker position !{{is|is not}} [[value]]",
+          "ko": "후면 스피커 위치 [[value]] !{{임|아님}}"
+        },
+        "hint": {
+          "en": "Checks the value as the appliance last reported it.",
+          "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_rear_position"
+          },
+          {
+            "name": "value",
+            "type": "autocomplete"
+          }
+        ],
+        "id": "soundbar_rear_position_is"
+      },
+      {
+        "title": {
+          "en": "Sound mode !{{is|is not}} [[value]]",
+          "ko": "음향 모드 [[value]] !{{임|아님}}"
+        },
+        "titleFormatted": {
+          "en": "Sound mode !{{is|is not}} [[value]]",
+          "ko": "음향 모드 [[value]] !{{임|아님}}"
+        },
+        "hint": {
+          "en": "Checks the value as the appliance last reported it.",
+          "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_sound_mode"
+          },
+          {
+            "name": "value",
+            "type": "autocomplete"
+          }
+        ],
+        "id": "soundbar_sound_mode_is"
+      },
+      {
+        "title": {
+          "en": "SpaceFit Sound !{{is|is not}} on",
+          "ko": "공간 맞춤 사운드 !{{켜짐|꺼짐}}"
+        },
+        "titleFormatted": {
+          "en": "SpaceFit Sound !{{is|is not}} on",
+          "ko": "공간 맞춤 사운드 !{{켜짐|꺼짐}}"
+        },
+        "hint": {
+          "en": "Checks the value as the appliance last reported it.",
+          "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_spacefit"
+          }
+        ],
+        "id": "soundbar_spacefit_is"
+      },
+      {
+        "title": {
+          "en": "Treble !{{is|is not}} at least [[value]]",
+          "ko": "고음 [[value]] !{{이상|미만}}"
+        },
+        "titleFormatted": {
+          "en": "Treble !{{is|is not}} at least [[value]]",
+          "ko": "고음 [[value]] !{{이상|미만}}"
+        },
+        "hint": {
+          "en": "Checks the value as the appliance last reported it.",
+          "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_treble"
+          },
+          {
+            "name": "value",
+            "type": "number",
+            "min": -6,
+            "max": 6,
+            "step": 1
+          }
+        ],
+        "id": "soundbar_treble_is"
+      },
+      {
+        "title": {
+          "en": "Voice enhance mode !{{is|is not}} on",
+          "ko": "음성 강조 모드 !{{켜짐|꺼짐}}"
+        },
+        "titleFormatted": {
+          "en": "Voice enhance mode !{{is|is not}} on",
+          "ko": "음성 강조 모드 !{{켜짐|꺼짐}}"
+        },
+        "hint": {
+          "en": "Checks the value as the appliance last reported it.",
+          "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_voice_enhance"
+          }
+        ],
+        "id": "soundbar_voice_enhance_is"
+      },
+      {
+        "title": {
+          "en": "Woofer level !{{is|is not}} at least [[value]]",
+          "ko": "우퍼 음량 [[value]] !{{이상|미만}}"
+        },
+        "titleFormatted": {
+          "en": "Woofer level !{{is|is not}} at least [[value]]",
+          "ko": "우퍼 음량 [[value]] !{{이상|미만}}"
+        },
+        "hint": {
+          "en": "Checks the value as the appliance last reported it.",
+          "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_woofer"
+          },
+          {
+            "name": "value",
+            "type": "number",
+            "min": -12,
+            "max": 6,
+            "step": 1
+          }
+        ],
+        "id": "soundbar_woofer_is"
+      },
+      {
+        "title": {
           "en": "Spin speed !{{is|is not}} [[value]]",
           "ko": "탈수 강도 [[value]] !{{임|아님}}"
         },
@@ -5260,6 +5673,136 @@
           }
         ],
         "id": "target_temperature_readonly_is"
+      },
+      {
+        "title": {
+          "en": "App !{{is|is not}} [[value]]",
+          "ko": "앱 [[value]] !{{임|아님}}"
+        },
+        "titleFormatted": {
+          "en": "App !{{is|is not}} [[value]]",
+          "ko": "앱 [[value]] !{{임|아님}}"
+        },
+        "hint": {
+          "en": "Checks the value as the appliance last reported it.",
+          "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=tv&capabilities=localthings_tv_app"
+          },
+          {
+            "name": "value",
+            "type": "text"
+          }
+        ],
+        "id": "tv_app_is"
+      },
+      {
+        "title": {
+          "en": "Channel !{{is|is not}} [[value]]",
+          "ko": "채널 [[value]] !{{임|아님}}"
+        },
+        "titleFormatted": {
+          "en": "Channel !{{is|is not}} [[value]]",
+          "ko": "채널 [[value]] !{{임|아님}}"
+        },
+        "hint": {
+          "en": "Checks the value as the appliance last reported it.",
+          "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=tv&capabilities=localthings_tv_channel"
+          },
+          {
+            "name": "value",
+            "type": "text"
+          }
+        ],
+        "id": "tv_channel_is"
+      },
+      {
+        "title": {
+          "en": "Input !{{is|is not}} [[value]]",
+          "ko": "입력 [[value]] !{{임|아님}}"
+        },
+        "titleFormatted": {
+          "en": "Input !{{is|is not}} [[value]]",
+          "ko": "입력 [[value]] !{{임|아님}}"
+        },
+        "hint": {
+          "en": "Checks the value as the appliance last reported it.",
+          "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=tv&capabilities=localthings_tv_input"
+          },
+          {
+            "name": "value",
+            "type": "autocomplete"
+          }
+        ],
+        "id": "tv_input_is"
+      },
+      {
+        "title": {
+          "en": "Picture mode !{{is|is not}} [[value]]",
+          "ko": "화면 모드 [[value]] !{{임|아님}}"
+        },
+        "titleFormatted": {
+          "en": "Picture mode !{{is|is not}} [[value]]",
+          "ko": "화면 모드 [[value]] !{{임|아님}}"
+        },
+        "hint": {
+          "en": "Checks the value as the appliance last reported it.",
+          "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=tv&capabilities=localthings_tv_picture_mode"
+          },
+          {
+            "name": "value",
+            "type": "autocomplete"
+          }
+        ],
+        "id": "tv_picture_mode_is"
+      },
+      {
+        "title": {
+          "en": "Sound mode !{{is|is not}} [[value]]",
+          "ko": "음향 모드 [[value]] !{{임|아님}}"
+        },
+        "titleFormatted": {
+          "en": "Sound mode !{{is|is not}} [[value]]",
+          "ko": "음향 모드 [[value]] !{{임|아님}}"
+        },
+        "hint": {
+          "en": "Checks the value as the appliance last reported it.",
+          "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=tv&capabilities=localthings_tv_sound_mode"
+          },
+          {
+            "name": "value",
+            "type": "autocomplete"
+          }
+        ],
+        "id": "tv_sound_mode_is"
       },
       {
         "title": {
@@ -7088,6 +7631,36 @@
       }
     ],
     "actions": [
+      {
+        "title": {
+          "en": "Open an app",
+          "ko": "앱 열기"
+        },
+        "titleFormatted": {
+          "en": "Open [[app]]",
+          "ko": "[[app]] 열기"
+        },
+        "hint": {
+          "en": "The list holds the TV's own screens and the apps this TV has been seen running. For any other app, type its name or its id and pick that.",
+          "ko": "목록에는 TV 기본 화면과, 이 TV에서 실행된 적이 있는 앱이 나옵니다. 다른 앱은 이름이나 ID를 입력한 뒤 그 항목을 고르세요."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=tv&capabilities=localthings_tv_app"
+          },
+          {
+            "name": "app",
+            "type": "autocomplete",
+            "placeholder": {
+              "en": "App",
+              "ko": "앱"
+            }
+          }
+        ],
+        "id": "launch_tv_app"
+      },
       {
         "title": {
           "en": "Turn Absence clean on or off",
@@ -10210,6 +10783,339 @@
       },
       {
         "title": {
+          "en": "Turn Active Voice Amplifier on or off",
+          "ko": "액티브 보이스 앰프 켜기 또는 끄기"
+        },
+        "titleFormatted": {
+          "en": "Turn Active Voice Amplifier [[state]]",
+          "ko": "액티브 보이스 앰프 [[state]]"
+        },
+        "hint": {
+          "en": "Fails the Flow if the appliance refuses the change, rather than reporting a success it did not achieve.",
+          "ko": "가전이 변경을 거부하면 플로우를 실패로 처리합니다. 이루지 못한 성공을 보고하지 않습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_active_voice"
+          },
+          {
+            "name": "state",
+            "type": "dropdown",
+            "values": [
+              {
+                "id": "on",
+                "title": {
+                  "en": "on",
+                  "ko": "켜기"
+                }
+              },
+              {
+                "id": "off",
+                "title": {
+                  "en": "off",
+                  "ko": "끄기"
+                }
+              }
+            ]
+          }
+        ],
+        "id": "set_soundbar_active_voice"
+      },
+      {
+        "title": {
+          "en": "Set Bass",
+          "ko": "저음 설정"
+        },
+        "titleFormatted": {
+          "en": "Set Bass to [[value]]",
+          "ko": "저음 설정: [[value]]"
+        },
+        "hint": {
+          "en": "Fails the Flow if the appliance refuses the change, rather than reporting a success it did not achieve.",
+          "ko": "가전이 변경을 거부하면 플로우를 실패로 처리합니다. 이루지 못한 성공을 보고하지 않습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_bass"
+          },
+          {
+            "name": "value",
+            "type": "number",
+            "min": -6,
+            "max": 6,
+            "step": 1
+          }
+        ],
+        "id": "set_soundbar_bass"
+      },
+      {
+        "title": {
+          "en": "Set Input",
+          "ko": "입력 설정"
+        },
+        "titleFormatted": {
+          "en": "Set Input to [[value]]",
+          "ko": "입력 설정: [[value]]"
+        },
+        "hint": {
+          "en": "Fails the Flow if the appliance refuses the change, rather than reporting a success it did not achieve.",
+          "ko": "가전이 변경을 거부하면 플로우를 실패로 처리합니다. 이루지 못한 성공을 보고하지 않습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_input"
+          },
+          {
+            "name": "value",
+            "type": "autocomplete"
+          }
+        ],
+        "id": "set_soundbar_input"
+      },
+      {
+        "title": {
+          "en": "Turn Night mode on or off",
+          "ko": "야간 모드 켜기 또는 끄기"
+        },
+        "titleFormatted": {
+          "en": "Turn Night mode [[state]]",
+          "ko": "야간 모드 [[state]]"
+        },
+        "hint": {
+          "en": "Fails the Flow if the appliance refuses the change, rather than reporting a success it did not achieve.",
+          "ko": "가전이 변경을 거부하면 플로우를 실패로 처리합니다. 이루지 못한 성공을 보고하지 않습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_night_mode"
+          },
+          {
+            "name": "state",
+            "type": "dropdown",
+            "values": [
+              {
+                "id": "on",
+                "title": {
+                  "en": "on",
+                  "ko": "켜기"
+                }
+              },
+              {
+                "id": "off",
+                "title": {
+                  "en": "off",
+                  "ko": "끄기"
+                }
+              }
+            ]
+          }
+        ],
+        "id": "set_soundbar_night_mode"
+      },
+      {
+        "title": {
+          "en": "Set Rear speaker position",
+          "ko": "후면 스피커 위치 설정"
+        },
+        "titleFormatted": {
+          "en": "Set Rear speaker position to [[value]]",
+          "ko": "후면 스피커 위치 설정: [[value]]"
+        },
+        "hint": {
+          "en": "Fails the Flow if the appliance refuses the change, rather than reporting a success it did not achieve.",
+          "ko": "가전이 변경을 거부하면 플로우를 실패로 처리합니다. 이루지 못한 성공을 보고하지 않습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_rear_position"
+          },
+          {
+            "name": "value",
+            "type": "autocomplete"
+          }
+        ],
+        "id": "set_soundbar_rear_position"
+      },
+      {
+        "title": {
+          "en": "Set Sound mode",
+          "ko": "음향 모드 설정"
+        },
+        "titleFormatted": {
+          "en": "Set Sound mode to [[value]]",
+          "ko": "음향 모드 설정: [[value]]"
+        },
+        "hint": {
+          "en": "Fails the Flow if the appliance refuses the change, rather than reporting a success it did not achieve.",
+          "ko": "가전이 변경을 거부하면 플로우를 실패로 처리합니다. 이루지 못한 성공을 보고하지 않습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_sound_mode"
+          },
+          {
+            "name": "value",
+            "type": "autocomplete"
+          }
+        ],
+        "id": "set_soundbar_sound_mode"
+      },
+      {
+        "title": {
+          "en": "Turn SpaceFit Sound on or off",
+          "ko": "공간 맞춤 사운드 켜기 또는 끄기"
+        },
+        "titleFormatted": {
+          "en": "Turn SpaceFit Sound [[state]]",
+          "ko": "공간 맞춤 사운드 [[state]]"
+        },
+        "hint": {
+          "en": "Fails the Flow if the appliance refuses the change, rather than reporting a success it did not achieve.",
+          "ko": "가전이 변경을 거부하면 플로우를 실패로 처리합니다. 이루지 못한 성공을 보고하지 않습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_spacefit"
+          },
+          {
+            "name": "state",
+            "type": "dropdown",
+            "values": [
+              {
+                "id": "on",
+                "title": {
+                  "en": "on",
+                  "ko": "켜기"
+                }
+              },
+              {
+                "id": "off",
+                "title": {
+                  "en": "off",
+                  "ko": "끄기"
+                }
+              }
+            ]
+          }
+        ],
+        "id": "set_soundbar_spacefit"
+      },
+      {
+        "title": {
+          "en": "Set Treble",
+          "ko": "고음 설정"
+        },
+        "titleFormatted": {
+          "en": "Set Treble to [[value]]",
+          "ko": "고음 설정: [[value]]"
+        },
+        "hint": {
+          "en": "Fails the Flow if the appliance refuses the change, rather than reporting a success it did not achieve.",
+          "ko": "가전이 변경을 거부하면 플로우를 실패로 처리합니다. 이루지 못한 성공을 보고하지 않습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_treble"
+          },
+          {
+            "name": "value",
+            "type": "number",
+            "min": -6,
+            "max": 6,
+            "step": 1
+          }
+        ],
+        "id": "set_soundbar_treble"
+      },
+      {
+        "title": {
+          "en": "Turn Voice enhance mode on or off",
+          "ko": "음성 강조 모드 켜기 또는 끄기"
+        },
+        "titleFormatted": {
+          "en": "Turn Voice enhance mode [[state]]",
+          "ko": "음성 강조 모드 [[state]]"
+        },
+        "hint": {
+          "en": "Fails the Flow if the appliance refuses the change, rather than reporting a success it did not achieve.",
+          "ko": "가전이 변경을 거부하면 플로우를 실패로 처리합니다. 이루지 못한 성공을 보고하지 않습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_voice_enhance"
+          },
+          {
+            "name": "state",
+            "type": "dropdown",
+            "values": [
+              {
+                "id": "on",
+                "title": {
+                  "en": "on",
+                  "ko": "켜기"
+                }
+              },
+              {
+                "id": "off",
+                "title": {
+                  "en": "off",
+                  "ko": "끄기"
+                }
+              }
+            ]
+          }
+        ],
+        "id": "set_soundbar_voice_enhance"
+      },
+      {
+        "title": {
+          "en": "Set Woofer level",
+          "ko": "우퍼 음량 설정"
+        },
+        "titleFormatted": {
+          "en": "Set Woofer level to [[value]]",
+          "ko": "우퍼 음량 설정: [[value]]"
+        },
+        "hint": {
+          "en": "Fails the Flow if the appliance refuses the change, rather than reporting a success it did not achieve.",
+          "ko": "가전이 변경을 거부하면 플로우를 실패로 처리합니다. 이루지 못한 성공을 보고하지 않습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundbar&capabilities=localthings_soundbar_woofer"
+          },
+          {
+            "name": "value",
+            "type": "number",
+            "min": -12,
+            "max": 6,
+            "step": 1
+          }
+        ],
+        "id": "set_soundbar_woofer"
+      },
+      {
+        "title": {
           "en": "Set Target humidity",
           "ko": "목표 습도 설정"
         },
@@ -10236,6 +11142,84 @@
           }
         ],
         "id": "set_target_humidity"
+      },
+      {
+        "title": {
+          "en": "Set Input",
+          "ko": "입력 설정"
+        },
+        "titleFormatted": {
+          "en": "Set Input to [[value]]",
+          "ko": "입력 설정: [[value]]"
+        },
+        "hint": {
+          "en": "Fails the Flow if the appliance refuses the change, rather than reporting a success it did not achieve.",
+          "ko": "가전이 변경을 거부하면 플로우를 실패로 처리합니다. 이루지 못한 성공을 보고하지 않습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=tv&capabilities=localthings_tv_input"
+          },
+          {
+            "name": "value",
+            "type": "autocomplete"
+          }
+        ],
+        "id": "set_tv_input"
+      },
+      {
+        "title": {
+          "en": "Set Picture mode",
+          "ko": "화면 모드 설정"
+        },
+        "titleFormatted": {
+          "en": "Set Picture mode to [[value]]",
+          "ko": "화면 모드 설정: [[value]]"
+        },
+        "hint": {
+          "en": "Fails the Flow if the appliance refuses the change, rather than reporting a success it did not achieve.",
+          "ko": "가전이 변경을 거부하면 플로우를 실패로 처리합니다. 이루지 못한 성공을 보고하지 않습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=tv&capabilities=localthings_tv_picture_mode"
+          },
+          {
+            "name": "value",
+            "type": "autocomplete"
+          }
+        ],
+        "id": "set_tv_picture_mode"
+      },
+      {
+        "title": {
+          "en": "Set Sound mode",
+          "ko": "음향 모드 설정"
+        },
+        "titleFormatted": {
+          "en": "Set Sound mode to [[value]]",
+          "ko": "음향 모드 설정: [[value]]"
+        },
+        "hint": {
+          "en": "Fails the Flow if the appliance refuses the change, rather than reporting a success it did not achieve.",
+          "ko": "가전이 변경을 거부하면 플로우를 실패로 처리합니다. 이루지 못한 성공을 보고하지 않습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=tv&capabilities=localthings_tv_sound_mode"
+          },
+          {
+            "name": "value",
+            "type": "autocomplete"
+          }
+        ],
+        "id": "set_tv_sound_mode"
       },
       {
         "title": {
@@ -12021,6 +13005,36 @@
           }
         ],
         "id": "set_wrinkle_prevent"
+      },
+      {
+        "title": {
+          "en": "Change to a channel",
+          "ko": "채널 변경"
+        },
+        "titleFormatted": {
+          "en": "Change to channel [[channel]]",
+          "ko": "[[channel]]번 채널로 변경"
+        },
+        "hint": {
+          "en": "The channel number of the TV's own tuner, such as 7, 11-1 or 11.1. Channels of a set-top box cannot be chosen this way.",
+          "ko": "TV 자체 튜너의 채널 번호입니다. 예: 7, 11-1, 11.1. 셋톱박스 채널은 이 카드로 바꿀 수 없습니다."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=tv&capabilities=localthings_tv_channel"
+          },
+          {
+            "name": "channel",
+            "type": "text",
+            "placeholder": {
+              "en": "11-1",
+              "ko": "11-1"
+            }
+          }
+        ],
+        "id": "tune_tv_channel"
       }
     ]
   },
@@ -12159,6 +13173,232 @@
         }
       ],
       "id": "appliance"
+    },
+    {
+      "name": {
+        "en": "Samsung Soundbar",
+        "ko": "삼성 사운드바"
+      },
+      "class": "speaker",
+      "capabilities": [],
+      "platforms": [
+        "local"
+      ],
+      "connectivity": [
+        "lan"
+      ],
+      "images": {
+        "small": "/drivers/soundbar/assets/images/small.png",
+        "large": "/drivers/soundbar/assets/images/large.png",
+        "xlarge": "/drivers/soundbar/assets/images/xlarge.png"
+      },
+      "pair": [
+        {
+          "id": "configure"
+        }
+      ],
+      "repair": [
+        {
+          "id": "reconnect"
+        }
+      ],
+      "settings": [
+        {
+          "type": "group",
+          "label": {
+            "en": "Connection",
+            "ko": "연결"
+          },
+          "children": [
+            {
+              "id": "host",
+              "type": "label",
+              "label": {
+                "en": "IP address",
+                "ko": "IP 주소"
+              },
+              "value": "",
+              "hint": {
+                "en": "Kept up to date automatically. If the device gets a new address from your router, the app finds it again and updates this.",
+                "ko": "자동으로 갱신됩니다. 공유기가 기기에 새 IP를 주면 앱이 다시 찾아 이 값을 고칩니다."
+              }
+            },
+            {
+              "id": "port",
+              "type": "label",
+              "label": {
+                "en": "DTLS port",
+                "ko": "DTLS 포트"
+              },
+              "value": ""
+            },
+            {
+              "id": "model",
+              "type": "label",
+              "label": {
+                "en": "Model",
+                "ko": "모델"
+              },
+              "value": ""
+            },
+            {
+              "id": "serial",
+              "type": "label",
+              "label": {
+                "en": "Device ID",
+                "ko": "기기 ID"
+              },
+              "value": "",
+              "hint": {
+                "en": "What this device is recognised by. It does not change when the IP address does.",
+                "ko": "앱이 이 기기를 알아보는 값으로, IP가 바뀌어도 변하지 않습니다."
+              }
+            },
+            {
+              "id": "status",
+              "type": "label",
+              "label": {
+                "en": "Connection",
+                "ko": "연결 상태"
+              },
+              "value": "",
+              "hint": {
+                "en": "The app asks the device for its state at this interval. It does not subscribe to changes, because that cuts the SmartThings app off from the device.",
+                "ko": "앱이 아래 간격으로 상태를 물어봅니다. 변경 알림을 구독하면 SmartThings 앱이 이 기기에 연결하지 못하게 되므로 쓰지 않습니다."
+              }
+            },
+            {
+              "id": "poll_interval",
+              "type": "number",
+              "label": {
+                "en": "Poll interval (seconds)",
+                "ko": "폴링 간격 (초)"
+              },
+              "hint": {
+                "en": "How often the state is read. Changes made on the device or its remote show up after at most this long.",
+                "ko": "상태를 읽는 간격입니다. 기기나 리모컨에서 바꾼 것은 늦어도 이 시간 안에 반영됩니다."
+              },
+              "value": 30,
+              "min": 10,
+              "max": 600
+            }
+          ]
+        }
+      ],
+      "id": "soundbar"
+    },
+    {
+      "name": {
+        "en": "Samsung TV",
+        "ko": "삼성 TV"
+      },
+      "class": "tv",
+      "capabilities": [],
+      "platforms": [
+        "local"
+      ],
+      "connectivity": [
+        "lan"
+      ],
+      "images": {
+        "small": "/drivers/tv/assets/images/small.png",
+        "large": "/drivers/tv/assets/images/large.png",
+        "xlarge": "/drivers/tv/assets/images/xlarge.png"
+      },
+      "pair": [
+        {
+          "id": "configure"
+        }
+      ],
+      "repair": [
+        {
+          "id": "reconnect"
+        }
+      ],
+      "settings": [
+        {
+          "type": "group",
+          "label": {
+            "en": "Connection",
+            "ko": "연결"
+          },
+          "children": [
+            {
+              "id": "host",
+              "type": "label",
+              "label": {
+                "en": "IP address",
+                "ko": "IP 주소"
+              },
+              "value": "",
+              "hint": {
+                "en": "If the device gets a new address from your router, open Repair to search for it or enter the address.",
+                "ko": "공유기가 기기에 새 주소를 주면, 수리에서 기기를 검색하거나 주소를 직접 입력하세요."
+              }
+            },
+            {
+              "id": "port",
+              "type": "label",
+              "label": {
+                "en": "DTLS port",
+                "ko": "DTLS 포트"
+              },
+              "value": ""
+            },
+            {
+              "id": "model",
+              "type": "label",
+              "label": {
+                "en": "Model",
+                "ko": "모델"
+              },
+              "value": ""
+            },
+            {
+              "id": "serial",
+              "type": "label",
+              "label": {
+                "en": "Device ID",
+                "ko": "기기 ID"
+              },
+              "value": "",
+              "hint": {
+                "en": "What this device is recognised by. It does not change when the IP address does.",
+                "ko": "앱이 이 기기를 알아보는 값으로, IP가 바뀌어도 변하지 않습니다."
+              }
+            },
+            {
+              "id": "status",
+              "type": "label",
+              "label": {
+                "en": "Connection",
+                "ko": "연결 상태"
+              },
+              "value": "",
+              "hint": {
+                "en": "The app asks the device for its state at this interval. It does not subscribe to changes, because that cuts the SmartThings app off from the device.",
+                "ko": "앱이 아래 간격으로 상태를 물어봅니다. 변경 알림을 구독하면 SmartThings 앱이 이 기기에 연결하지 못하게 되므로 쓰지 않습니다."
+              }
+            },
+            {
+              "id": "poll_interval",
+              "type": "number",
+              "label": {
+                "en": "Poll interval (seconds)",
+                "ko": "폴링 간격 (초)"
+              },
+              "hint": {
+                "en": "How often the state is read. Changes made on the device or its remote show up after at most this long.",
+                "ko": "상태를 읽는 간격입니다. 기기나 리모컨에서 바꾼 것은 늦어도 이 시간 안에 반영됩니다."
+              },
+              "value": 30,
+              "min": 10,
+              "max": 600
+            }
+          ]
+        }
+      ],
+      "id": "tv"
     }
   ],
   "capabilities": {
@@ -15135,6 +16375,249 @@
       "max": 100,
       "insights": false
     },
+    "localthings_soundbar_active_voice": {
+      "type": "boolean",
+      "title": {
+        "en": "Active Voice Amplifier",
+        "ko": "액티브 보이스 앰프"
+      },
+      "getable": true,
+      "setable": true,
+      "uiComponent": "toggle",
+      "icon": "/assets/capabilities/mdi-account-voice.svg"
+    },
+    "localthings_soundbar_bass": {
+      "type": "number",
+      "title": {
+        "en": "Bass",
+        "ko": "저음"
+      },
+      "getable": true,
+      "setable": true,
+      "uiComponent": "slider",
+      "min": -6,
+      "max": 6,
+      "step": 1,
+      "decimals": 0,
+      "icon": "/assets/capabilities/mdi-tune-vertical.svg",
+      "insights": false
+    },
+    "localthings_soundbar_input": {
+      "type": "enum",
+      "title": {
+        "en": "Input",
+        "ko": "입력"
+      },
+      "getable": true,
+      "setable": true,
+      "uiComponent": "picker",
+      "values": [
+        {
+          "id": "arc",
+          "title": {
+            "en": "TV (ARC/eARC)",
+            "ko": "TV (ARC/eARC)"
+          }
+        },
+        {
+          "id": "hdmi1",
+          "title": {
+            "en": "HDMI",
+            "ko": "HDMI"
+          }
+        },
+        {
+          "id": "optical",
+          "title": {
+            "en": "Optical / D.IN",
+            "ko": "광 입력 / D.IN"
+          }
+        },
+        {
+          "id": "bt",
+          "title": {
+            "en": "Bluetooth",
+            "ko": "블루투스"
+          }
+        },
+        {
+          "id": "wifiidle",
+          "title": {
+            "en": "Wi-Fi",
+            "ko": "Wi-Fi"
+          }
+        },
+        {
+          "id": "none",
+          "title": {
+            "en": "Not reported",
+            "ko": "알 수 없음"
+          }
+        }
+      ],
+      "icon": "/assets/capabilities/mdi-import.svg"
+    },
+    "localthings_soundbar_night_mode": {
+      "type": "boolean",
+      "title": {
+        "en": "Night mode",
+        "ko": "야간 모드"
+      },
+      "getable": true,
+      "setable": true,
+      "uiComponent": "toggle",
+      "icon": "/assets/capabilities/mdi-weather-night.svg"
+    },
+    "localthings_soundbar_rear_position": {
+      "type": "enum",
+      "title": {
+        "en": "Rear speaker position",
+        "ko": "후면 스피커 위치"
+      },
+      "getable": true,
+      "setable": true,
+      "uiComponent": "picker",
+      "values": [
+        {
+          "id": "Rear",
+          "title": {
+            "en": "Rear",
+            "ko": "뒤"
+          }
+        },
+        {
+          "id": "Front",
+          "title": {
+            "en": "Front",
+            "ko": "앞"
+          }
+        }
+      ],
+      "icon": "/assets/capabilities/mdi-speaker-multiple.svg"
+    },
+    "localthings_soundbar_sound_mode": {
+      "type": "enum",
+      "title": {
+        "en": "Sound mode",
+        "ko": "음향 모드"
+      },
+      "getable": true,
+      "setable": true,
+      "uiComponent": "picker",
+      "values": [
+        {
+          "id": "standard",
+          "title": {
+            "en": "Standard",
+            "ko": "표준"
+          }
+        },
+        {
+          "id": "surround",
+          "title": {
+            "en": "Surround",
+            "ko": "서라운드"
+          }
+        },
+        {
+          "id": "game",
+          "title": {
+            "en": "Game",
+            "ko": "게임"
+          }
+        },
+        {
+          "id": "game pro",
+          "title": {
+            "en": "Game Pro",
+            "ko": "게임 프로"
+          }
+        },
+        {
+          "id": "adaptive sound",
+          "title": {
+            "en": "Adaptive Sound",
+            "ko": "어댑티브 사운드"
+          }
+        },
+        {
+          "id": "AI adaptive sound",
+          "title": {
+            "en": "AI Adaptive Sound",
+            "ko": "AI 어댑티브 사운드"
+          }
+        },
+        {
+          "id": "music",
+          "title": {
+            "en": "Music",
+            "ko": "음악"
+          }
+        },
+        {
+          "id": "DTS Virtual:X",
+          "title": {
+            "en": "DTS Virtual:X",
+            "ko": "DTS Virtual:X"
+          }
+        }
+      ],
+      "icon": "/assets/capabilities/mdi-surround-sound.svg"
+    },
+    "localthings_soundbar_spacefit": {
+      "type": "boolean",
+      "title": {
+        "en": "SpaceFit Sound",
+        "ko": "공간 맞춤 사운드"
+      },
+      "getable": true,
+      "setable": true,
+      "uiComponent": "toggle",
+      "icon": "/assets/capabilities/mdi-tune-vertical.svg"
+    },
+    "localthings_soundbar_treble": {
+      "type": "number",
+      "title": {
+        "en": "Treble",
+        "ko": "고음"
+      },
+      "getable": true,
+      "setable": true,
+      "uiComponent": "slider",
+      "min": -6,
+      "max": 6,
+      "step": 1,
+      "decimals": 0,
+      "icon": "/assets/capabilities/mdi-tune-vertical.svg",
+      "insights": false
+    },
+    "localthings_soundbar_voice_enhance": {
+      "type": "boolean",
+      "title": {
+        "en": "Voice enhance mode",
+        "ko": "음성 강조 모드"
+      },
+      "getable": true,
+      "setable": true,
+      "uiComponent": "toggle",
+      "icon": "/assets/capabilities/mdi-account-voice.svg"
+    },
+    "localthings_soundbar_woofer": {
+      "type": "number",
+      "title": {
+        "en": "Woofer level",
+        "ko": "우퍼 음량"
+      },
+      "getable": true,
+      "setable": true,
+      "uiComponent": "slider",
+      "min": -12,
+      "max": 6,
+      "step": 1,
+      "decimals": 0,
+      "icon": "/assets/capabilities/mdi-tune-vertical.svg",
+      "insights": false
+    },
     "localthings_spin_speed": {
       "type": "string",
       "title": {
@@ -15180,6 +16663,244 @@
         "en": "°C"
       },
       "insights": true
+    },
+    "localthings_tv_app": {
+      "type": "string",
+      "title": {
+        "en": "App",
+        "ko": "앱"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": false,
+      "icon": "/assets/capabilities/mdi-apps.svg"
+    },
+    "localthings_tv_channel": {
+      "type": "string",
+      "title": {
+        "en": "Channel",
+        "ko": "채널"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": false,
+      "icon": "/assets/capabilities/mdi-television-play.svg"
+    },
+    "localthings_tv_input": {
+      "type": "enum",
+      "title": {
+        "en": "Input",
+        "ko": "입력"
+      },
+      "getable": true,
+      "setable": true,
+      "uiComponent": "picker",
+      "values": [
+        {
+          "id": "dtv",
+          "title": {
+            "en": "TV",
+            "ko": "TV"
+          }
+        },
+        {
+          "id": "HDMI1",
+          "title": {
+            "en": "HDMI 1",
+            "ko": "HDMI 1"
+          }
+        },
+        {
+          "id": "HDMI2",
+          "title": {
+            "en": "HDMI 2",
+            "ko": "HDMI 2"
+          }
+        },
+        {
+          "id": "HDMI3",
+          "title": {
+            "en": "HDMI 3",
+            "ko": "HDMI 3"
+          }
+        },
+        {
+          "id": "HDMI4",
+          "title": {
+            "en": "HDMI 4",
+            "ko": "HDMI 4"
+          }
+        },
+        {
+          "id": "none",
+          "title": {
+            "en": "Not reported",
+            "ko": "알 수 없음"
+          }
+        }
+      ],
+      "icon": "/assets/capabilities/mdi-import.svg"
+    },
+    "localthings_tv_picture_mode": {
+      "type": "enum",
+      "title": {
+        "en": "Picture mode",
+        "ko": "화면 모드"
+      },
+      "getable": true,
+      "setable": true,
+      "uiComponent": "picker",
+      "values": [
+        {
+          "id": "modeStandard",
+          "title": {
+            "en": "Standard",
+            "ko": "표준"
+          }
+        },
+        {
+          "id": "modeDynamic",
+          "title": {
+            "en": "Dynamic",
+            "ko": "선명한 화면"
+          }
+        },
+        {
+          "id": "modeNatural",
+          "title": {
+            "en": "Natural",
+            "ko": "자연스러운 화면"
+          }
+        },
+        {
+          "id": "modeMovie",
+          "title": {
+            "en": "Movie",
+            "ko": "영화"
+          }
+        },
+        {
+          "id": "modeFilmmakerMode",
+          "title": {
+            "en": "FILMMAKER MODE",
+            "ko": "FILMMAKER MODE"
+          }
+        },
+        {
+          "id": "modeIntelligent",
+          "title": {
+            "en": "Intelligent",
+            "ko": "AI 최적화면"
+          }
+        },
+        {
+          "id": "modeGame",
+          "title": {
+            "en": "Game",
+            "ko": "게임"
+          }
+        },
+        {
+          "id": "modeGamePCHDR",
+          "title": {
+            "en": "Game (PC, HDR)",
+            "ko": "게임 (PC, HDR)"
+          }
+        },
+        {
+          "id": "modeSDRPlus",
+          "title": {
+            "en": "HDR+",
+            "ko": "HDR+"
+          }
+        },
+        {
+          "id": "modeGen_65552",
+          "title": {
+            "en": "Eco",
+            "ko": "에코"
+          }
+        }
+      ],
+      "icon": "/assets/capabilities/mdi-palette.svg"
+    },
+    "localthings_tv_sound_mode": {
+      "type": "enum",
+      "title": {
+        "en": "Sound mode",
+        "ko": "음향 모드"
+      },
+      "getable": true,
+      "setable": true,
+      "uiComponent": "picker",
+      "values": [
+        {
+          "id": "modeStandard",
+          "title": {
+            "en": "Standard",
+            "ko": "표준"
+          }
+        },
+        {
+          "id": "modeSmart",
+          "title": {
+            "en": "Optimised",
+            "ko": "최적화"
+          }
+        },
+        {
+          "id": "modeAmplify",
+          "title": {
+            "en": "Amplify",
+            "ko": "음성 강조"
+          }
+        },
+        {
+          "id": "modeGame",
+          "title": {
+            "en": "Game",
+            "ko": "게임"
+          }
+        },
+        {
+          "id": "modeExternalStandard",
+          "title": {
+            "en": "Standard (external speaker)",
+            "ko": "표준 (외부 스피커)"
+          }
+        },
+        {
+          "id": "modeExternalAdaptive",
+          "title": {
+            "en": "Adaptive Sound (external speaker)",
+            "ko": "어댑티브 사운드 (외부 스피커)"
+          }
+        },
+        {
+          "id": "modeExternalDTSVirtualX",
+          "title": {
+            "en": "DTS Virtual:X (external speaker)",
+            "ko": "DTS Virtual:X (외부 스피커)"
+          }
+        },
+        {
+          "id": "modeExternalGame",
+          "title": {
+            "en": "Game (external speaker)",
+            "ko": "게임 (외부 스피커)"
+          }
+        },
+        {
+          "id": "modeExternalMusic",
+          "title": {
+            "en": "Music (external speaker)",
+            "ko": "음악 (외부 스피커)"
+          }
+        }
+      ],
+      "icon": "/assets/capabilities/mdi-surround-sound.svg"
     },
     "localthings_uvled": {
       "type": "boolean",

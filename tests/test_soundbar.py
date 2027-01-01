@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from av_unit import (  # noqa: F401
     DI,
+    REFUSED,
     Flow,
     Unit,
     av,
@@ -22,7 +23,7 @@ from av_unit import (  # noqa: F401
     text,
 )
 
-from lib import registry, support
+from lib import probe, registry, support
 
 CAPABILITIES = Path(__file__).parent.parent / ".homeycompose/capabilities"
 ROOT = "/sec/networkaudio/"
@@ -79,6 +80,8 @@ def test_every_bar_has_power_volume_input_and_sound_mode(name):
     ("soundbar_q990h", "localthings_soundbar_rear_position", "Rear"),
     ("soundbar_q935gh", "localthings_soundbar_active_voice", True),
     ("soundbar_q850a", "speaker_playing", False),     # on the optical input
+    ("soundbar_q700c", "speaker_playing", False),     # in standby, and still "PLAYING"
+    ("soundbar_q935gh", "speaker_playing", True),
 ])
 def test_what_a_dump_reads_as(name, capability, value):
     resources, _types = dump(name)
@@ -174,7 +177,8 @@ def test_it_is_read_again_and_never_subscribed_to(av):
         await device._poll_once()
         return device
 
-    device = run(av, appliance, steps)     # Unit fails the test on a subscription
+    device = run(av, appliance, steps)
+    assert appliance.subscribed == []
     assert device.values["volume_set"] == 0.41
     assert device.available is True and device.klass == "speaker"
 
@@ -288,11 +292,222 @@ def test_next_track_is_sent_once_even_when_the_reply_is_lost(av):
     async def steps(device):
         await device._write("speaker_next", True)
         appliance.deaf = True
-        with pytest.raises((TimeoutError, ConnectionError)):
+        with pytest.raises(RuntimeError) as failed:
             await device._write("speaker_next", True)
+        assert str(failed.value) == text("error.av_no_answer", host="192.0.2.10")
 
     run(av, appliance, steps)
     assert [body for _href, body in appliance.posts] == [{"modes": ["next"]}] * 2
+
+
+PLAYBACK, TRACK = ROOT + "av/mediaPlayback", ROOT + "av/mediaTrackControl"
+
+
+@pytest.mark.parametrize("capability,value,href,mode", [
+    ("speaker_playing", True, PLAYBACK, "play"), ("speaker_playing", False, PLAYBACK, "pause"),
+    ("speaker_next", True, TRACK, "next"), ("speaker_prev", True, TRACK, "previous")])
+def test_playback_is_sent_while_there_is_something_to_play(av, capability, value, href, mode):
+    appliance = unit()
+
+    async def steps(device):
+        # The status answers for the one that has to change, or nothing would be sent.
+        if capability == "speaker_playing" and value:
+            appliance.take(ROOT + "playback", {"x.com.samsung.networkaudio.status": "PAUSED"})
+            await device._poll_once()
+        await device._write(capability, value)
+        assert ROOT + "av/mediaPlayback" in device._rereads or href == TRACK
+
+    run(av, appliance, steps)
+    assert appliance.posts == [(href, {"modes": [mode]})]
+
+
+@pytest.mark.parametrize("change", [
+    (MODE, {"mode": "optical"}),
+    (ROOT + "playback", {"x.com.samsung.networkaudio.status": "IDLE"})])
+def test_playback_is_refused_while_there_is_nothing_to_play(av, change):
+    """The bar would acknowledge it and do nothing (HW-Q950T, reference)."""
+    appliance = unit()
+    appliance.take(*change)
+
+    async def steps(device):
+        for capability in ("speaker_playing", "speaker_next", "speaker_prev"):
+            with pytest.raises(RuntimeError, match="not available right now"):
+                await device._write(capability, True)
+
+    run(av, appliance, steps)
+    assert not appliance.posts
+
+
+def test_what_a_bar_does_not_list_gives_no_capability():
+    soundbar = registry._REGISTRY_BY_KEY["soundbar"]
+    lists = soundbar.capabilities(dump("soundbar_q935gh")[0])
+    does_not = soundbar.capabilities(dump("soundbar_s61b")[0])
+    for capability in ("speaker_next", "speaker_prev", "localthings_soundbar_rear_position"):
+        assert capability in lists and capability not in does_not
+    unplugged, _types = dump("soundbar_q935gh")
+    unplugged[REAR]["x.com.samsung.networkaudio.currentRearPosition"] = "none"
+    assert "localthings_soundbar_rear_position" not in soundbar.capabilities(unplugged)
+
+
+@pytest.mark.parametrize("answer", [0x85, REFUSED])
+def test_a_refusal_is_put_into_words(av, answer):
+    appliance = unit()
+    appliance.refuses[AUDIO] = answer
+
+    async def steps(device):
+        with pytest.raises(RuntimeError) as refused:
+            await device._write("volume_set", 0.5)
+        assert str(refused.value) == text(
+            "error.write_rejected", capability="Volume", value="0.5")
+
+    run(av, appliance, steps)
+
+
+# --- finding it again --------------------------------------------------------
+
+
+def moved_to(appliance, device, live, monkeypatch):
+    """The bar after a power cut: gone from where it was, and there on `live`."""
+    from lib.av import search
+    appliance.handshake = lambda port, _kwargs: None if port == live else TimeoutError("x")
+    monkeypatch.setattr(search, "moved", lambda host, port, quick=False: (
+        [] if port == live else [live]))
+
+
+def test_a_bar_back_on_another_port_is_followed(av, monkeypatch):
+    appliance = unit()
+
+    async def steps(device):
+        await device._session.close()
+        moved_to(appliance, device, 40123, monkeypatch)
+        assert await device._follow_moved_port() is True
+        assert device.store["port"] == 40123
+        await device._poll_once()
+
+    run(av, appliance, steps)
+
+
+@pytest.mark.parametrize("failure,asked", [("silent", 2), ("refused", 1)])
+def test_only_a_port_that_refuses_the_key_is_not_tried_again(av, monkeypatch, failure, asked):
+    """A bar that is starting can be silent at first."""
+    from smartthings_local.errors import SessionError
+
+    from lib.av import search
+    appliance = unit()
+
+    async def steps(device):
+        before, tried = device._port, []
+        await device._session.close()
+
+        def handshake(port, _kwargs):
+            tried.append(port)
+            return SessionError() if failure == "refused" else TimeoutError("x")
+
+        appliance.handshake = handshake
+        monkeypatch.setattr(search, "moved", lambda *_: [40123])
+        for _ in range(2):
+            assert await device._follow_moved_port() is False
+        assert device._port == device.store["port"] == before
+        assert tried == [40123] * asked
+
+    run(av, appliance, steps)
+
+
+def test_another_bar_at_the_address_is_not_followed_to_its_port(av, monkeypatch):
+    appliance = unit()
+
+    async def steps(device):
+        before = device._port
+        appliance.take("/oic/d", {"di": "9f0c1a52-7b1e-4f0a-9a63-0123456789ab"})
+        from lib.av import search
+        monkeypatch.setattr(search, "moved", lambda *_: [40123])
+        assert await device._follow_moved_port() is False
+        assert device._port == before
+
+    run(av, appliance, steps)
+
+
+def test_every_port_is_asked_only_when_the_old_one_is_closed(av, monkeypatch):
+    """That is thousands of datagrams, and no use on a bar that is off."""
+    from lib.av import device as module
+    from lib.av import search
+    appliance, searches, closed = unit(), [], set()
+    monkeypatch.setattr(search, "refuses", lambda host, port: port in closed)
+    monkeypatch.setattr(search, "find", lambda host, di, stop: searches.append(di) or [])
+
+    async def steps(device):
+        old = device._port
+        await device._follow_moved_port()
+        assert searches == []               # silent, so most likely off
+
+        closed.update({old, search.STACK_PORT})
+        await device._follow_moved_port()
+        assert searches == []               # on, and its service still starting
+
+        closed.discard(search.STACK_PORT)
+        await device._follow_moved_port()
+        await device._follow_moved_port()
+        assert searches == [DI]             # found nothing, so not again at once
+        assert device._search_after - module.time.monotonic() > module.SEARCH_AGAIN_S
+
+        device._search_after = 0
+        closed.add(search.STACK_PORT)
+        device._gone_since = module.time.monotonic() - module.BOOT_S
+        await device._follow_moved_port()
+        assert searches == [DI, DI]         # a bar that never opens that one
+
+    run(av, appliance, steps)
+
+
+@pytest.fixture
+def hidden(av, monkeypatch):
+    """A bar that answers on none of the usual ports, as an HW-Q990B does."""
+    from lib.av import search
+    live = 41000
+
+    def install(appliance, up=True):
+        av(appliance)
+        appliance.handshake = lambda port, _kwargs: (
+            None if port == live else ConnectionRefusedError("closed"))
+        appliance.searched = []
+        monkeypatch.setattr(probe, "advertised_ports", lambda host: [])
+        monkeypatch.setattr(probe, "sweep_ports", lambda host: ([], [49154, 49155]))
+        monkeypatch.setattr(search, "_speaking", lambda host: [])
+        monkeypatch.setattr(search, "is_up", lambda host: up)
+        monkeypatch.setattr(
+            search, "find", lambda host: appliance.searched.append(host) or [live])
+        return appliance
+
+    return install
+
+
+def test_a_bar_on_an_unusual_port_is_found_for_pairing(hidden):
+    appliance = hidden(unit())
+    device = asyncio.run(pair("soundbar"))["result"]["device"]
+    assert device["store"]["port"] == 41000
+    assert appliance.searched == ["192.0.2.10"]
+    assert probe.SEARCHED == {}
+
+
+def test_an_address_with_nothing_there_is_not_searched(hidden):
+    appliance = hidden(unit(), up=False)
+    assert asyncio.run(pair("soundbar"))["error"]
+    assert appliance.searched == []
+
+
+def test_an_appliance_is_never_searched_for(hidden):
+    appliance = hidden(unit())
+    assert asyncio.run(pair("appliance"))["error"]
+    assert appliance.searched == []
+
+
+def test_a_bar_that_refuses_the_key_is_not_searched(hidden):
+    from smartthings_local.errors import SessionError
+    appliance = hidden(unit())
+    appliance.handshake = lambda *_: SessionError()
+    error = asyncio.run(pair("soundbar"))["error"]
+    assert error == text("error.owner_key_refused", host="192.0.2.10")
+    assert appliance.searched == []
 
 
 # --- Flow cards --------------------------------------------------------------

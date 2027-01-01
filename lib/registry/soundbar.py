@@ -73,14 +73,23 @@ def _streaming(resources: dict) -> bool:
     return not str(mode or "").lower().startswith(_WIRED)
 
 
-def _playing(rep: dict, resources: dict) -> bool | None:
+def _status(rep: dict, resources: dict) -> str | None:
+    """PLAYING, PAUSED, BUFFERING, IDLE or STOPPED."""
     status = (resources.get(STATUS) or {}).get(PREFIX + "status")
-    if not isinstance(status, str):
-        modes = rep.get("modes")
-        status = {"play": "PLAYING"}.get(modes[0]) if modes else None
-    if status is None and "modes" not in rep:
-        return None
-    return status == "PLAYING" and _streaming(resources)
+    if isinstance(status, str):
+        return status
+    modes = rep.get("modes")
+    return {"play": "PLAYING", "pause": "PAUSED", "stop": "STOPPED"}.get(
+        modes[0]) if modes and isinstance(modes, list) else None
+
+
+def _playing(rep: dict, resources: dict) -> bool | None:
+    status = _status(rep, resources)
+    if status is None:
+        return False if "modes" in rep else None
+    # A bar in standby leaves the status of the last stream standing (HW-Q700C).
+    on = (resources.get(SWITCH) or {}).get("value") is not False
+    return on and status == "PLAYING" and _streaming(resources)
 
 
 def _media(pattern: str) -> tuple[Spec, ...]:
@@ -88,9 +97,19 @@ def _media(pattern: str) -> tuple[Spec, ...]:
     skip = pattern.format("mediaTrackControl")
     track = pattern.format("audioTrackData")
 
+    def something_to_play(resources):
+        """An idle bar acknowledges play and next and does nothing (HW-Q950T, reference)."""
+        playing = resources.get(track) or {}
+        return _streaming(resources) and bool(
+            playing.get("title") or playing.get("appName")
+            or _status(resources.get(playback) or {}, resources)
+            in ("PLAYING", "PAUSED", "BUFFERING"))
+
     def command(capability, mode):
         return Spec(
             capability=capability, href=skip, read=lambda _rep, _r: None,
+            exists=lambda rep, _r: mode in (rep.get("supportedModes") or ()),
+            ready=something_to_play,
             write=lambda _value, _rep: (path(skip), {"modes": [mode]}), relative=True)
 
     def text(capability, field):
@@ -105,7 +124,7 @@ def _media(pattern: str) -> tuple[Spec, ...]:
         Spec(capability="speaker_playing", href=playback, read=_playing,
              write=lambda value, _rep: (
                  path(playback), {"modes": ["play" if value else "pause"]}),
-             also_moves=(STATUS, MODE)),
+             ready=something_to_play, also_moves=(STATUS, MODE)),
         command("speaker_prev", "previous"),
         command("speaker_next", "next"),
         text("speaker_track", "title"),
@@ -150,6 +169,14 @@ def _moved(field: str):
         (resources.get(SOUND_SETTING) or {}).get(field)) in (0, 1)
 
 
+def _rear_positions(rep: dict) -> dict:
+    """Nothing without rear speakers, which the bar reports as the position "none"."""
+    if str(rep.get(PREFIX + "currentRearPosition")).lower() == NOTHING:
+        return {}
+    listed = _listed(PREFIX + "rearPositionList", REAR_POSITIONS)(rep)
+    return {value: name for value, name in listed.items() if value.lower() != NOTHING}
+
+
 SPECS = (
     toggle("onoff", SWITCH, "value"),
     *volume(AUDIO),
@@ -158,7 +185,8 @@ SPECS = (
     choice("localthings_soundbar_sound_mode", SOUND_MODE, PREFIX + "soundmode",
            _listed(PREFIX + "supportedSoundmode", SOUND_MODES), SOUND_MODES),
     *(spec for pattern in MEDIA_LAYOUTS for spec in _media(pattern)),
-    # Only with a subwoofer connected. The bar drops that connection in standby.
+    # Only with a subwoofer connected. The bar drops that connection in standby. The
+    # reference writes this field too, and has nobody who saw it take effect.
     _level("localthings_soundbar_woofer", WOOFER, "woofer", -12, 6,
            lambda rep: rep.get(PREFIX + "connection") == "on"),
     _level("localthings_soundbar_bass", TONE, "bass", -6, 6),
@@ -172,9 +200,7 @@ SPECS = (
     _switch("localthings_soundbar_spacefit", ROOT + "spacefitSound",
             PREFIX + "spacefitSound", unless=_moved("spacefitsound")),
     choice("localthings_soundbar_rear_position", REAR, PREFIX + "currentRearPosition",
-           lambda rep: {k: v for k, v in _listed(
-               PREFIX + "rearPositionList", REAR_POSITIONS)(rep).items()
-               if k.lower() != NOTHING}, REAR_POSITIONS),
+           _rear_positions, REAR_POSITIONS),
 )
 
 REGISTRY = Registry(

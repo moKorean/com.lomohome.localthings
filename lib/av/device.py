@@ -10,21 +10,44 @@ follows the reference, which has measured these boards:
   once it was added, or every evening would take the Flows that use it along.
 """
 
+import asyncio
+import contextlib
+import functools
+import threading
 import time
 
-from lib import i18n
+from lib import i18n, probe
 from lib.appliance.device import ApplianceDevice
+from lib.av import search
 from lib.per_href import READ_PER_HREF
-from lib.registry.av import NOTHING
+from lib.registry.av import NOTHING, path
 from lib.resources import OIC_D, OIC_P
-from lib.session import Session
+from lib.session import Session, WriteRefused
 
 # How long a write may take to show (reference `write_settle_s`).
 SETTLE_S = 6.0
+# How long one question may take that only asks whether the device is there.
+ANSWER_S = 3.0
+# A search for a lost port is sent thousands of datagrams, so each that finds nothing
+# doubles the wait for the next. After a power cycle the network is back before the
+# service is, and that has this long to come up (reference `port_search.py`).
+SEARCH_AGAIN_S = 300.0
+BOOT_S = 300.0
 
 
 class AvDevice(ApplianceDevice):
     _NOT_KEPT = "error.av_not_kept"
+    _searches = 0
+    _search_after = 0.0
+    _gone_since: float | None = None
+
+    async def on_init(self) -> None:
+        self._stop_search = threading.Event()
+        await super().on_init()
+
+    async def on_uninit(self) -> None:
+        self._stop_search.set()
+        await super().on_uninit()
 
     def _make_session(self, cert_pem, key_pem) -> Session:
         # `/device/0` has neither of the two, and none of these boards serves it.
@@ -34,6 +57,69 @@ class AvDevice(ApplianceDevice):
 
     async def _try_observe(self) -> None:
         """Never. See above."""
+
+    # --- finding it again -----------------------------------------------------
+
+    async def use_owner_key(self, owner_key, host, report=lambda **_: None,
+                            confirm=lambda: None) -> dict:
+        return await search.and_again(functools.partial(
+            super().use_owner_key, owner_key, host, report, confirm), host, report)
+
+    async def _follow_moved_port(self, within: float | None = None) -> bool:
+        """Re-point at the port the device listens on now, if that one takes its key.
+
+        The appliances' way asks only for an advertised port, which these do not have,
+        and probes everything, which a turn-on cannot wait for. One question settles it
+        here: no other device takes this key. `within` is for a caller in a hurry.
+        """
+        loop = asyncio.get_running_loop()
+        try:
+            async with asyncio.timeout(within):
+                moved = await loop.run_in_executor(
+                    None, search.moved, self._host, self._port, within is not None)
+        except TimeoutError:
+            return False
+        if not moved and within is None and await self._search_is_due():
+            self.log(f"{self._host} is on and {self._port} is closed; asking every port")
+            moved = await loop.run_in_executor(
+                None, search.find, self._host, self._serial, self._stop_search)
+            self._searches = 0 if moved else self._searches + 1
+            self._search_after = time.monotonic() + SEARCH_AGAIN_S * 2 ** self._searches
+        if not moved or self._stop_search.is_set():
+            self._not_ours = None       # whoever it was has gone
+            return False
+        if (self._host, moved) == self._not_ours:
+            return False
+        before, refused = self._port, 0
+        for port in moved:
+            await self.move_to(self._host, port)
+            try:
+                who = await self._session.read_resource(path(OIC_D), first_wait=ANSWER_S)
+            except Exception as exc:
+                refused += probe.refuses_owner_key(exc)
+                self.log(f"{self._host}:{port} did not answer: {exc}")
+                continue
+            if who.get("di") == self._serial:
+                self.log(f"{self._host} now answers on {port} instead of {before}")
+                return True
+            refused += 1
+        await self.move_to(self._host, before)
+        if refused == len(moved):       # one that was silent may just be starting up
+            self._not_ours = (self._host, moved)
+        return False
+
+    async def _search_is_due(self) -> bool:
+        """Whether the device is on, its port is gone, and the last search was a while
+        ago. One that is off, or silent on a port it still has, is not searched."""
+        now = time.monotonic()
+        if now < self._search_after:
+            return False
+        if not await asyncio.to_thread(search.refuses, self._host, self._port):
+            self._gone_since = None
+            return False
+        self._gone_since = self._gone_since or now
+        return (now - self._gone_since >= BOOT_S
+                or not await asyncio.to_thread(search.refuses, self._host, search.STACK_PORT))
 
     def _undecided(self) -> set:
         return {spec.capability for spec in self._registry.specs}
@@ -94,14 +180,40 @@ class AvDevice(ApplianceDevice):
             title = self.homey.manifest["capabilities"][capability]["title"]
             return title.get(self._language) or title["en"]
         except Exception:
-            return super()._label(capability)
+            # One of Homey's own, which the app has no title of.
+            label = i18n.translate(key := f"av_label.{capability}", self._language)
+            return super()._label(capability) if label == key else label
 
     # --- writes ---------------------------------------------------------------
 
+    @contextlib.asynccontextmanager
+    async def _in_words(self, label: str, value):
+        """Whatever goes wrong inside, as a sentence. The appliances' code raises its own
+        as RuntimeError; anything else is the library's."""
+        try:
+            yield
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            self.log(f"{label} = {value!r} failed: {exc}")
+            text = self.known_cause(exc) or (
+                i18n.translate("error.write_rejected", self._language,
+                               capability=label, value=value)
+                if isinstance(exc, WriteRefused) else
+                i18n.translate("error.av_no_answer", self._language, host=str(self._host)))
+            raise RuntimeError(text) from exc
+
     async def _write(self, capability: str, value) -> None:
+        async with self._in_words(self._label(capability),
+                                  self._label_value(capability, value)):
+            await self._write_unworded(capability, value)
+
+    async def _write_unworded(self, capability: str, value) -> None:
         spec = (self._registry.spec_for(capability, self._resources)
                 if self._registry else None)
-        if spec is not None and spec.writable and not spec.applies(self._resources):
+        if spec is not None and spec.writable and not (
+                spec.applies(self._resources)
+                and (spec.ready is None or spec.ready(self._resources))):
             raise RuntimeError(i18n.translate(
                 "error.av_not_now", self._language, capability=self._label(capability)))
         if spec is not None and spec.relative:

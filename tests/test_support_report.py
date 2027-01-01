@@ -7,6 +7,7 @@ number of someone's appliance. Nothing about that failure is visible — the rep
 still looks complete — so it is asserted against real captured dumps.
 """
 
+import contextlib
 import json
 from pathlib import Path
 
@@ -199,3 +200,71 @@ def test_addresses_are_recognised_by_their_shape():
     text = json.dumps(support.redact({"/r": {
         "a": "seen aa:bb:cc:dd:ee:ff", "b": "owner someone@example.com", "v": "fw@1.0.3"}}))
     assert "aa:bb" not in text and "example.com" not in text and "fw@1.0.3" in text
+
+
+# --- soundbars and TVs --------------------------------------------------------
+
+AV_DUMPS = sorted(
+    path for kind in ("soundbar", "tv")
+    for path in (Path(__file__).parent.parent.parent / "localthings-reference" / "tests"
+                 / "fixtures").glob(f"{kind}_*_device.json"))
+# What the reference blanked in its dumps without it naming a unit, a home or a person.
+HARMLESS = {
+    "country", "countrycode", "language", "modelid", "swmodel", "thingversion", "year",
+    "category", "vendorcode", "mnid", "setupid", "infolinkversion", "ambientsupport",
+    "onsupport", "paneltime", "devicetype", "msosource", "msotype", "setupstatus",
+    "supportcommands", "version", "timestamp", "expirytime", "seriallogsetting", "subca",
+    "currenttime", "starttime", "endtime", "number", "entrylimit", "keyboardeventtype",
+    "keyboardinputtype", "multiline", "returnkeydisabled", "texteventtype", "ch",
+    "connectiontype", "frequency", "rssi", "wifidirectch",
+    "id",                               # of the weather a TV shows
+    "bm", "em", "lem", "pm", "wm",      # radio addresses, told by their shape instead
+}
+
+
+def _blanked(value, key=""):
+    """The names of the fields that still hold the reference's own marker."""
+    if isinstance(value, str) and value.lstrip()[:1] in ("{", "["):
+        with contextlib.suppress(ValueError):
+            value = json.loads(value)
+    if isinstance(value, dict):
+        for name, item in value.items():
+            yield from _blanked(item, str(name).rsplit(".", 1)[-1].lower())
+    elif isinstance(value, list):
+        for item in value:
+            yield from _blanked(item, key)
+    elif isinstance(value, str) and "**REDACTED**" in value:
+        yield key
+
+
+@pytest.mark.skipif(not AV_DUMPS, reason="reference checkout not present")
+def test_whatever_the_reference_hides_of_a_soundbar_or_tv_is_hidden_here():
+    found = 0
+    for path in AV_DUMPS:
+        resources = {row["href"]: row["rep"] for row in json.loads(path.read_text())["device0"]}
+        found += len(list(_blanked(resources)))
+        left = set(_blanked(support.redact(resources))) - HARMLESS
+        assert not left, (path.stem, left)
+    assert found > 100
+
+
+@pytest.mark.parametrize("resource", [
+    {"x.com.samsung.networkaudio.soundFrom": {"connectionType": "bt", "name": "SECRET",
+                                              "ip": "SECRET", "groupName": "SECRET"}},
+    {"x.com.samsung.networkaudio.name": "SECRET"},
+    {"x.com.samsung.alexa.product_dsn": "SECRET"},
+    {"x.com.samsung.mde.addressinfo": {"wifi": "SECRET", "p2p": "SECRET"}},
+    {"x.com.samsung.tv.text": "SECRET"},
+    {"x.com.samsung.tv.title": "SECRET", "x.com.samsung.tv.subtitle": "SECRET"},
+    {"dn": "SECRET"},
+    {"x.com.samsung.rsd": '{"bm": "a0:b1:c2:d3", "wifimac": "SECRET'},
+])
+def test_what_names_a_person_or_a_habit_is_hidden(resource):
+    shown = json.dumps(support.redact(resource))
+    assert "SECRET" not in shown and "a0:b1" not in shown
+
+
+def test_a_name_that_is_no_connection_stays():
+    """`name` is also what a mode or a course is called."""
+    rows = {"items": [{"name": "Cotton", "id": "1"}], "title": "Eco"}
+    assert support.redact(rows) == rows

@@ -5,6 +5,9 @@ against real hardware, not preferences — see docs/PORTING.md before changing a
 of them.
 """
 
+# The drivers of this app, whose devices share one network and one set of source ports.
+DRIVERS = ("appliance", "soundbar", "tv")
+
 # App-level settings keys. The client certificate is stored once for the whole
 # app: its UUID comes from Samsung's cloud gateway rather than from any
 # appliance, so one certificate authenticates to every appliance on the network.

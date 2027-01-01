@@ -5,8 +5,11 @@ but the owner key, so the view opens on that and offers neither the certificate 
 search, which needs it.
 """
 
+import functools
+
 from lib import i18n
 from lib.appliance.driver import ApplianceDriver
+from lib.av import search
 
 
 class AvDriver(ApplianceDriver):
@@ -73,6 +76,13 @@ class AvDriver(ApplianceDriver):
 
     async def _on_get_state(self, data=None, **_) -> dict:
         return {**await super()._on_get_state(data), "owner_key_only": True}
+
+    async def _probe(self, host: str, *credentials, report=None, **extra) -> dict:
+        attempt = functools.partial(
+            super()._probe, host, *credentials, report=report, **extra)
+        if report is None:      # one of many addresses, which nobody entered
+            return await attempt()
+        return await search.and_again(attempt, host, report)
 
     async def _on_probe(self, job, data=None, **_) -> dict:
         raise ValueError(i18n.translate(

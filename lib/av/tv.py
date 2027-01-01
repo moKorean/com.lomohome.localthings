@@ -10,25 +10,25 @@ import asyncio
 import contextlib
 import time
 
-from lib import discovery, i18n, probe
+from lib import discovery, i18n
 from lib.av import wol
-from lib.av.device import SETTLE_S, AvDevice
+from lib.av.device import ANSWER_S, SETTLE_S, AvDevice
 from lib.av.driver import AvDriver
 from lib.const import STORE_KNOWN_APPS, STORE_WAKE_MACS
 from lib.registry import tv
 from lib.registry.av import path
-from lib.session import Answered, Session
+from lib.session import Answered, Session, WriteRefused
 
-# How long one question about the switch may take, and the connection it may need. An
-# attempt that worked took up to 3.5 s on a TV that was coming on.
-ANSWER_S = 3.0
+# How long a connection may take. One that worked took up to 3.5 s on a TV coming on.
 HANDSHAKE_S = 5.0
-# How long a turn-on is followed. TVs answered after 4 to 18 s.
+# How long a turn-on is followed. TVs answered after 4 to 18 s. The last question is
+# asked before this is up, and can take HANDSHAKE_S and ANSWER_S: 33 s in all.
 WAKE_S = 25.0
 LOOK_AGAIN_S = 2.0
-# A new port is not looked for before this. A TV that is still dark makes that slow.
+# A new port is not looked for before this, as a TV that is still dark makes that slow,
+# nor in the second half, which it would outlast.
 PORT_CHECK_AFTER_S = 6.0
-PORT_CHECK_S = 3.0
+PORT_CHECK_S = 4.0
 
 CHANNEL, APP = "localthings_tv_channel", "localthings_tv_app"
 
@@ -69,8 +69,9 @@ class TvDevice(AvDevice):
     async def _ask(self, tries: int = 2) -> bool | None:
         """Whether the TV says it is on, or None if it does not answer.
 
-        Raises for an answer that is neither: a refused key or connection, or a TV whose
-        SmartThings service is off while the set itself may be showing a picture.
+        Raises for an answer that is neither: a refused key or connection, a TV whose
+        SmartThings service is off while the set itself may be showing a picture, or one
+        that leaves the state out.
         """
         for _attempt in range(tries):
             try:
@@ -82,17 +83,12 @@ class TvDevice(AvDevice):
                     raise
                 self._silence = exc
                 continue
+            on = rep.get("value")
+            if not isinstance(on, bool):
+                raise self._say("error.tv_unclear")
             self._resources[tv.SWITCH] = rep
-            return rep.get("value") is not False
+            return on
         return None
-
-    async def _ask_quietly(self) -> bool | None:
-        try:
-            on = await self._ask(tries=1)
-        except Exception as exc:
-            self.log(f"the TV answered with an error: {exc}")
-            return None
-        return None if on and time.monotonic() < self._off_until else on
 
     async def _read_and_apply(self) -> None:
         on = await self._ask(tries=1 if self._on is False else 2)
@@ -130,32 +126,6 @@ class TvDevice(AvDevice):
                 await self.set_capability_value(capability, value)
         await self.set_available()
 
-    async def _follow_moved_port(self, within: float | None = None) -> bool:
-        """Re-point at the port the TV advertises now, if that one takes its key.
-
-        Only the switch is read to find out. The appliances' way, a whole probe, would
-        have a turn-on wait most of a minute. In standby another service can advertise
-        a port and refuse every key, and then the old port stays.
-        """
-        try:
-            async with asyncio.timeout(within):
-                moved = await asyncio.get_running_loop().run_in_executor(
-                    None, probe.moved_ports, self._host, self._port)
-        except TimeoutError:
-            return False
-        if not moved or (self._host, moved) == self._not_ours:
-            self._not_ours = self._not_ours if moved else None
-            return False
-        before = self._port
-        for port in moved:
-            await self.move_to(self._host, port)
-            with contextlib.suppress(Exception):
-                if await self._ask(tries=1) is not None:
-                    return True
-        await self.move_to(self._host, before)
-        self._not_ours = (self._host, moved)
-        return False
-
     # --- what a TV that is on tells -----------------------------------------------
 
     def _macs(self) -> list:
@@ -192,30 +162,41 @@ class TvDevice(AvDevice):
     # --- commands ---------------------------------------------------------------
 
     async def _write(self, capability: str, value) -> None:
-        if capability == "onoff":
-            async with self._power:
-                await (self._turn_on() if value else self._turn_off())
+        if capability != "onoff":
+            await super()._write(capability, value)
             return
+        async with self._in_words(self._label(capability), "on" if value else "off"), \
+                self._power:
+            await (self._turn_on() if value else self._turn_off())
+
+    async def _write_unworded(self, capability: str, value) -> None:
         await self._must_be_on()
-        await super()._write(capability, value)
+        await super()._write_unworded(capability, value)
 
     async def _must_be_on(self) -> None:
         async with self._power:         # a turn-on under way is waited for
             if self._on and self._registry is not None:
                 return
-            if not await self._ask():
+            # While it switches off it still says "on".
+            if time.monotonic() >= self._off_until and await self._ask(
+                    tries=1 if self._on is False else 2):
+                await self._read_and_apply()
+            if self._on is not True:
                 raise self._say("error.tv_off")
-            await self._read_and_apply()
 
     async def _turn_off(self) -> None:
-        if self._on is False and not await self._ask_quietly():
+        """Off only on the TV's own word, or on its silence. Anything else it answers,
+        such as that its service is off, can come from a TV showing a picture."""
+        if self._on is False and not await self._ask(tries=1):
             await self._show_off()
             return
         try:
             response = await self._session.write(path(tv.SWITCH), {"value": False})
+        except WriteRefused:
+            raise
         except Exception:
             # Switched off by its remote since the last look, most likely.
-            if await self._ask_quietly() is not None or not self._macs():
+            if await self._ask(tries=1) or not self._macs():
                 raise
             response = {}
         if not Session.write_accepted(response):
@@ -224,31 +205,60 @@ class TvDevice(AvDevice):
         await self._show_off()
 
     async def _turn_on(self) -> None:
-        """Done once the TV says that it is on, and an error if it does not."""
-        on = await self._ask_quietly()
-        macs = self._macs()
-        if not on:
-            if on is None and not macs:
-                raise self._say("error.tv_no_mac")
+        """Done once the TV says that it is on, and an error if it does not.
+
+        A packet comes first for a TV known to be off, as asking a dark one takes 8 s.
+        A TV awake in standby ignores the packet and takes a write to its switch. One
+        still switching off ignores both, and is sent another packet once it has.
+        """
+        began, macs = time.monotonic(), self._macs()
+        again_at = self._off_until if began < self._off_until else None
+        sent = self._on is False and bool(macs)
+        if sent:
             await self._send_packet(macs)
-        began, asked_in_standby = time.monotonic(), False
-        while not on:
-            if on is False and not asked_in_standby:
-                # A TV awake in standby ignores the packet and takes this instead.
-                asked_in_standby = await self._switch_on_in_standby()
-            elif on is None and asked_in_standby:
-                asked_in_standby = False        # it went back to sleep
+        on, trouble = await self._look()
+        if on is None and not macs:
+            raise trouble or self._say("error.tv_no_mac")
+        if not on:
+            self._on = False            # from here on only a reading can change that
+            if not sent:
                 await self._send_packet(macs)
-            elapsed = time.monotonic() - began
-            if elapsed > WAKE_S:
-                raise self._say("error.tv_not_on_yet")
+        written = False
+        while not on:
+            if again_at is not None and time.monotonic() >= again_at:
+                again_at = None
+                await self._send_packet(macs)
+            if on is False and not written:
+                written = await self._switch_on_in_standby()
+            elif on is None and written:
+                written = False         # it went back to sleep
+                await self._send_packet(macs)
             await asyncio.sleep(LOOK_AGAIN_S)
-            on = await self._ask_quietly()
-            if (on is None and elapsed > PORT_CHECK_AFTER_S
+            if self._on:                # a poll saw it come on
+                break
+            on, trouble = await self._look()
+            elapsed = time.monotonic() - began
+            if (on is None and PORT_CHECK_AFTER_S < elapsed < WAKE_S / 2
                     and await self._follow_moved_port(within=PORT_CHECK_S)):
-                on = await self._ask_quietly()
+                on, trouble = await self._look()
+            if not on and time.monotonic() - began > WAKE_S - LOOK_AGAIN_S:
+                if trouble is not None:
+                    self._on = None     # it answers, so it need not be off
+                    raise trouble
+                await self._show_off()
+                raise self._say("error.tv_not_on_yet")
         await self._show_on()
         self._soon(self._catch_up())
+
+    async def _look(self) -> tuple[bool | None, Exception | None]:
+        """(what `_ask` says, what it raised). A TV that is starting can answer with an
+        error, so that counts only if it is the last word."""
+        try:
+            on = await self._ask(tries=1)
+        except Exception as exc:
+            self.log(f"the TV answered with an error: {exc}")
+            return None, exc
+        return (None if on and time.monotonic() < self._off_until else on), None
 
     async def _switch_on_in_standby(self) -> bool:
         try:
@@ -302,13 +312,15 @@ class TvDevice(AvDevice):
             self._resources.get(tv.LAUNCH) or {}, self._apps(), app), APP, app)
 
     async def _send(self, href: str, body, capability: str, value: str) -> None:
-        await self._must_be_on()
         label = self._label(capability)
-        if href not in self._resources:
-            raise self._say("error.av_not_now", capability=label)
-        response = await self._session.write(path(href), body() if callable(body) else body)
-        if not Session.write_accepted(response):
-            raise self._say("error.write_rejected", capability=label, value=value)
+        async with self._in_words(label, value):
+            await self._must_be_on()
+            if href not in self._resources:
+                raise self._say("error.av_not_now", capability=label)
+            response = await self._session.write(
+                path(href), body() if callable(body) else body)
+            if not Session.write_accepted(response):
+                raise self._say("error.write_rejected", capability=label, value=value)
         for shown in (tv.CONTENT, tv.CHANNEL, tv.INPUT):
             if shown in self._resources:
                 self._reread_later(shown, time.monotonic() + SETTLE_S)
