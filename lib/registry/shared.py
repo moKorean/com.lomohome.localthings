@@ -731,5 +731,33 @@ DOORS = (
 )
 
 
+def _freezer_door_is_its_own(_rep, resources) -> bool:
+    """False on the boards whose `/door/freezer/0` is not the freezer door.
+
+    Every two-door TP1X_REF_21K anyone has opened the doors of got it wrong. On three it
+    is the fridge door XOR the freezer door, so opening the fridge alone reads as the
+    freezer open (reference #1091, #1322; this repository's #10), and on the fourth it
+    never reports the freezer at all (#1091). Undoing the XOR is not enough: a fridge
+    door left ajar reads the same as both doors open (#10). Three-door units of that
+    board are untested and keep theirs.
+    """
+    model = (resources.get("/information/vs/0") or {}).get("x.com.samsung.da.modelNum")
+    return (str(model).split("|")[0] != "TP1X_REF_21K"
+            or "/door/cvroom/0" in resources)
+
+
+# One per compartment, beside the contact above and not in place of it. A Family Hub
+# opens all of them together when an upper door opens (reference #1137, #1171), and the
+# appliance itself says so; nothing here can tell which door it was.
+COMPARTMENT_DOORS = (
+    Spec("localthings_cooler_door_open", "/door/cooler/0",
+         lambda rep, _r: read_open_state(rep)),
+    Spec("localthings_freezer_door_open", "/door/freezer/0",
+         lambda rep, _r: read_open_state(rep), exists=_freezer_door_is_its_own),
+    Spec("localthings_cvroom_door_open", "/door/cvroom/0",
+         lambda rep, _r: read_open_state(rep)),
+)
+
+
 # --- the set every type starts from --------------------------------------
 UNIVERSAL = ALARMS + ENERGY + FIRMWARE + SELF_CHECK + REMOTE_CONTROL + CHILD_LOCK

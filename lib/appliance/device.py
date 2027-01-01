@@ -498,12 +498,14 @@ answers none is a different case, and the living-room air conditioner here
     async def _apply_href(self, href: str) -> None:
         if self._registry is None:
             return
+        hrefs = {href}
         if self._owner_key is not None and is_door(href):
-            # Bound to one door resource and read from all of them.
+            # The door contact is bound to one door resource and read from all of them.
             spec = self._registry.spec_for("alarm_contact", self._resources)
-            href = spec.href if spec else href
+            hrefs |= {spec.href} if spec else set()
         try:
-            await self._apply(self._resources, only_href=href)
+            for each in sorted(hrefs):
+                await self._apply(self._resources, only_href=each)
         except Exception as exc:
             self.log(f"applying pushed update for {href} failed: {exc}")
 

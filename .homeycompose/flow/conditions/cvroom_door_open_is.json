@@ -1,0 +1,21 @@
+{
+  "title": {
+    "en": "Convertible compartment door !{{is|is not}} open",
+    "ko": "변온실 문 !{{열림|닫힘}}"
+  },
+  "titleFormatted": {
+    "en": "Convertible compartment door !{{is|is not}} open",
+    "ko": "변온실 문 !{{열림|닫힘}}"
+  },
+  "hint": {
+    "en": "Checks the value as the appliance last reported it.",
+    "ko": "가전이 마지막으로 보고한 값을 확인합니다."
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=appliance&capabilities=localthings_cvroom_door_open"
+    }
+  ]
+}

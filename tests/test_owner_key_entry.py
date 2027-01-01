@@ -440,7 +440,7 @@ def test_every_door_resource_is_kept_current(reach, modules):
         shown[capability] = value
 
     async def run():
-        device.get_capabilities = lambda: ["alarm_contact"]
+        device.get_capabilities = lambda: ["alarm_contact", "localthings_cooler_door_open"]
         device._applied_options, device._previous, device._registry = {}, {}, None
         device._settling = {}
         device.set_capability_value = show
@@ -455,7 +455,7 @@ def test_every_door_resource_is_kept_current(reach, modules):
         assert shown["alarm_contact"] is False
         device._resources["/door/cooler/0"] = {"openState": "Open"}
         await device._apply_href("/door/cooler/0")
-        assert shown["alarm_contact"] is True
+        assert shown == {"alarm_contact": True, "localthings_cooler_door_open": True}
 
     asyncio.run(run())
 

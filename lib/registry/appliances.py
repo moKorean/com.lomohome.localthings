@@ -782,6 +782,18 @@ def _has_ai_level(rep, _resources) -> bool:
     return "aiLevel" in rep
 
 
+def _ice_maker(number: int, name: str) -> Spec:
+    """One of the makers behind the switch above, for a unit that lists them apart."""
+    state = "x.com.samsung.da.iceMaker.state"
+    return Spec(f"localthings_ice_maker_{number}", f"/icemaker/{name}/vs/0",
+                shared.flag(state),
+                shared.write_flag(["icemaker", name, "vs", "0"], state),
+                # A unit that rejoined Wi-Fi left `state` out and kept the other
+                # (reference #876). The switch stays, with its last value.
+                exists=lambda rep, _r: state in rep
+                or "x.com.samsung.da.iceMaker.iceMakingStatus" in rep)
+
+
 REFRIGERATOR = Registry(
     name="refrigerator",
     device_class="other",
@@ -793,6 +805,7 @@ REFRIGERATOR = Registry(
         *shared.UNIVERSAL,
         *shared.WATER_FILTER,
         *shared.DOORS,
+        *shared.COMPARTMENT_DOORS,
         *shared.SOUND,
         *KIMCHI,
         Spec("localthings_rapid_fridge", "/refrigeration/vs/0",
@@ -812,6 +825,7 @@ REFRIGERATOR = Registry(
              shared.flag("x.com.samsung.da.iceMaker"),
              shared.write_flag(["icemaker", "status", "vs", "0"],
                                "x.com.samsung.da.iceMaker")),
+        *(_ice_maker(number, name) for number, name in ((1, "one"), (2, "two"))),
         # The door that opens itself when touched or asked. `On` lets it; it does not
         # open anything. Gated on the field because the resource is on units without
         # the feature too — all three refrigerators here report it holding only
