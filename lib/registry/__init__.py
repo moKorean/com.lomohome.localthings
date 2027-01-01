@@ -109,7 +109,9 @@ def _board_family_key(value: str, cut_at: str) -> str | None:
 # by their resources instead.
 _DEVICE_SUBTYPE_TO_KEY: dict[str, str] = {
     "Cooktop": "cooktop",
+    "Dishwasher": "dishwasher",
     "Dryer": "dryer",
+    "Humidifier_Air_Purifier": "air_purifier",
     "Refrigerator": "refrigerator",
     "Room_Air_Conditioner": "airconditioner",
     "WallOven": "oven",

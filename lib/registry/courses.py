@@ -95,6 +95,43 @@ WASHER_TABLE_00 = {
     "e3": {"en": "Daily Wash", "ko": "데일리 세탁"},
     "e4": {"en": "Anti Allergen", "ko": "알레르기 케어"},
     "e7": {"en": "Speed Wash+Dry", "ko": "스피드 세탁+건조"},
+    "11": {"en": "Wool", "ko": "울"},
+    "19": {"en": "Rinse + Spin", "ko": "헹굼+탈수"},
+    "1b": {"en": "Boil Wash", "ko": "삶음"},
+    "1e": {"en": "Kids", "ko": "키즈"},
+    "1f": {"en": "Daily Wash", "ko": "데일리 세탁"},
+    "2c": {"en": "Synthetics", "ko": "합성섬유"},
+    "2f": {"en": "Cotton", "ko": "면"},
+    "30": {"en": "Denim", "ko": "데님"},
+    "31": {"en": "Dark Garment", "ko": "검은색 의류"},
+    "33": {"en": "Eco Drum Clean", "ko": "에코 통세척"},
+    "34": {"en": "Super Eco Wash", "ko": "초절약세탁"},
+    "35": {"en": "Outdoor Care", "ko": "아웃도어케어"},
+    "37": {"en": "Baby Care", "ko": "아기옷"},
+    "3a": {"en": "Bedding", "ko": "이불"},
+    "3b": {"en": "Spin Only", "ko": "탈수단독"},
+    "3e": {"en": "Optimal Wash", "ko": "최적 세탁"},
+    "3f": {"en": "Ironing Eco Cotton", "ko": "다림질 에코 면"},
+    "41": {"en": "Gardening", "ko": "원예"},
+    "42": {"en": "Active Wear", "ko": "운동복"},
+    "43": {"en": "Sanitize", "ko": "살균"},
+    "47": {"en": "Super Speed", "ko": "쾌속세탁"},
+    "48": {"en": "Delicates", "ko": "섬세의류"},
+    "be": {"en": "Cotton", "ko": "면"},
+    "bf": {"en": "Wool", "ko": "울"},
+    "c2": {"en": "Baby Care", "ko": "아기옷"},
+    "e5": {"en": "Towels", "ko": "타월"},
+    "c3": {"en": "Outdoor", "ko": "아웃도어"},
+    "c1": {"en": "Power Bubble", "ko": "파워 버블"},
+    "3c": {"en": "Energy Saving", "ko": "에너지 절약"},
+    "0e": {"en": "Heavy Duty", "ko": "강력세탁"},
+    "15": {"en": "Perm Press", "ko": "구김방지"},
+    "16": {"en": "Active Wear", "ko": "운동복"},
+    "21": {"en": "Towels", "ko": "타월"},
+    "f2": {"en": "Deep Steam", "ko": "찌든 때 스팀"},
+    "f3": {"en": "Allergen", "ko": "알레르기 케어"},
+    "f4": {"en": "15' Express", "ko": "15분 급속"},
+    "f5": {"en": "Self Clean+", "ko": "통세척+"},
 }
 
 WASHER_TABLE_02 = {
@@ -185,13 +222,13 @@ WASHER_TABLE_02 = {
     "70": {"en": "Towels", "ko": "타월"},
     "71": {"en": "Quick Wash", "ko": "쾌속세탁"},
     "72": {"en": "Shirts", "ko": "셔츠"},
-    "73": {"en": "Sanitize", "ko": "살균"},
+    "73": {"en": "Sanitize", "ko": "살균세탁"},
     "74": {"en": "Drum Clean", "ko": "무세제통세척"},
     "75": {"en": "Outdoor", "ko": "아웃도어"},
     "76": {"en": "Baby Care", "ko": "아기옷"},
-    "77": {"en": "Cottons", "ko": "면"},
+    "77": {"en": "Cottons", "ko": "면의류"},
     "78": {"en": "Rinse + Spin", "ko": "헹굼+탈수"},
-    "79": {"en": "Spin Only", "ko": "탈수만"},
+    "79": {"en": "Spin Only", "ko": "탈수단독"},
     "7c": {"en": "Whites", "ko": "흰옷"},
     "7d": {"en": "Bedding/Waterproof", "ko": "이불/방수 의류"},
     "7e": {"en": "Self-Clean", "ko": "통세척"},
@@ -206,6 +243,17 @@ WASHER_TABLE_02 = {
     "96": {"en": "Less Microfiber", "ko": "미세플라스틱저감"},
     "a0": {"en": "15' Quick Wash", "ko": "15분 쾌속세탁"},
     "b0": {"en": "Mixed Load", "ko": "혼합 세탁"},
+    "a1": {"en": "Normal", "ko": "표준세탁"},
+    "a7": {"en": "Product Care", "ko": "제품 케어"},
+    "a9": {"en": "Tide Pod Cold", "ko": "Tide Pod 냉수"},
+    "ad": {"en": "AI OptiWash+Dry", "ko": "AI OptiWash+건조"},
+    "59": {"en": "Perm Press", "ko": "구김방지"},
+    "a8": {"en": "Time Dry", "ko": "시간건조"},
+    "aa": {"en": "Air Fluff", "ko": "송풍"},
+    "92": {"en": "Jeans", "ko": "청바지"},
+    "91": {"en": "Energy Saving", "ko": "에너지 절약"},
+    "4f": {"en": "Eco Tub Clean", "ko": "에코 무세제통세척"},
+    "4d": {"en": "Power Tub Clean", "ko": "강력 무세제통세척"},
 }
 
 DRYER_TABLE_00 = {
@@ -233,6 +281,35 @@ DRYER_TABLE_00 = {
     "d7": {"en": "Outdoor Care", "ko": "아웃도어케어"},
     "db": {"en": "Super Speed", "ko": "쾌속건조"},
     "eb": {"en": "Delicates", "ko": "섬세의류"},
+    "94": {"en": "Towels", "ko": "타월"},
+    "a1": {"en": "Wrinkle Away", "ko": "구김 방지"},
+    "ad": {"en": "Shirt/Blouse", "ko": "셔츠/블라우스"},
+    "ae": {"en": "Undergarment", "ko": "속옷"},
+    "af": {"en": "Sweater", "ko": "스웨터"},
+    "b0": {"en": "Accessory", "ko": "액세서리"},
+    "92": {"en": "Air Wash", "ko": "송풍"},
+    "b4": {"en": "Outdoor Care", "ko": "아웃도어케어"},
+    "95": {"en": "Time Dry", "ko": "시간건조"},
+    "f1": {"en": "Cotton", "ko": "면의류"},
+    "2c": {"en": "Synthetics", "ko": "합성섬유"},
+    "23": {"en": "Delicates", "ko": "섬세의류"},
+    "ce": {"en": "Bedding", "ko": "이불"},
+    "56": {"en": "Towels", "ko": "타월"},
+    "24": {"en": "Time Dry", "ko": "시간건조"},
+    "25": {"en": "Quick Dry", "ko": "쾌속건조"},
+    "ec": {"en": "Shirts", "ko": "셔츠"},
+    "0b": {"en": "Air Refresh", "ko": "에어 리프레시"},
+    "0d": {"en": "Air Bedding Care", "ko": "에어 침구 케어"},
+    "0c": {"en": "Air Sanitize", "ko": "에어 살균"},
+    "87": {"en": "Rack Dry", "ko": "랙 건조"},
+    "0e": {"en": "Heavy Duty", "ko": "강력건조"},
+    "15": {"en": "Perm Press", "ko": "구김방지"},
+    "65": {"en": "Wool", "ko": "울"},
+    "74": {"en": "Active Wear", "ko": "운동복"},
+    "7d": {"en": "Refresh", "ko": "리프레시"},
+    "7e": {"en": "Air Fluff", "ko": "송풍"},
+    "82": {"en": "Small Load", "ko": "소량 건조"},
+    "83": {"en": "40' Express", "ko": "40분 급속"},
 }
 
 DRYER_TABLE_03 = {
@@ -316,6 +393,9 @@ DISHWASHER = {
     "90": {"en": "Self clean", "ko": "내부 세척"},
     "a7": {"en": "Heavy", "ko": "강력"},
     "a8": {"en": "Express", "ko": "급속"},
+    "87": {"en": "Rinse Only", "ko": "헹굼단독"},
+    "01": {"en": "Pre-wash", "ko": "애벌세척"},
+    "13": {"en": "Drinkware", "ko": "하단 컵"},
 }
 
 # (resource, table id) -> the catalog and the Homey capability that carries it.
@@ -328,3 +408,12 @@ BY_TABLE = {
     ("dryercourse", "table_00"): ("localthings_dry_cycle_t00", DRYER_TABLE_00),
     ("dryercourse", "table_03"): ("localthings_dry_cycle", DRYER_TABLE_03),
 }
+
+
+def label(capability: str, code, language: str) -> str | None:
+    """The name of a cycle as its capability shows it, or None for anything else."""
+    for name, catalog in BY_TABLE.values():
+        if name == capability and code in catalog:
+            titles = catalog[code]
+            return titles.get(str(language or "en")[:2].lower(), titles["en"])
+    return None

@@ -40,6 +40,16 @@ UNPORTED_TYPES: dict[str, str] = {
         "serve no /device/0 at all; not an appliance, and none here to measure"
     ),
     "robot_vacuum": "POWERbot R7040; no unit here, nothing to verify a mapping against",
+    "tv": (
+        "answers only to the owner's pre-shared key, which this app has no way to "
+        "obtain or store yet, and serves no /device/0; see docs/BACKLOG.md"
+    ),
+    "monitor": "same transport and same missing key as tv",
+    "projector": "same transport and same missing key as tv",
+    "flexdry": (
+        "the second drum of a FlexDry dryer, served as a subdevice; this app has no "
+        "subdevice concept, and the main dryer is supported without it"
+    ),
 }
 
 # Board tokens this port routes somewhere other than the reference does.

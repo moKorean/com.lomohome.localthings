@@ -126,6 +126,14 @@ _LAUNDRY = (
     Resource(endpoint="mode", wrapper="Mode", href="/course/vs/0"),
 )
 
+# The TP6X dishwasher's Mode carries the same Course_ and DrumClean tokens, and its
+# Washer holds the sanitize and zone settings CoAP dishwashers keep on a resource
+# named for them (reference #1085).
+_DISHWASHER = (
+    *_LAUNDRY,
+    Resource(endpoint="washer", wrapper="Washer", href="/dishwasher/vs/0"),
+)
+
 # A Configuration holding only the region. On `/remotectrl/vs/0` the missing
 # `remoteControlEnabled` would read as Smart Control **off**, which is not a
 # cosmetic difference — it is the flag the whole app checks before touching an
@@ -139,6 +147,7 @@ _REGION_CONFIGURATION = (
 _BY_TYPE: dict[str, tuple[Resource, ...]] = {
     "Washer": _LAUNDRY,
     "Dryer": _LAUNDRY,
+    "Dishwasher": _DISHWASHER,
     "Air_Conditioner": _REGION_CONFIGURATION,
     "Air_Purifier": _REGION_CONFIGURATION,
     "Refrigerator": _REGION_CONFIGURATION,

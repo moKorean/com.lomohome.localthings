@@ -622,7 +622,7 @@
       "id": "73",
       "title": {
         "en": "Sanitize",
-        "ko": "살균"
+        "ko": "살균세탁"
       }
     },
     {
@@ -650,7 +650,7 @@
       "id": "77",
       "title": {
         "en": "Cottons",
-        "ko": "면"
+        "ko": "면의류"
       }
     },
     {
@@ -664,7 +664,7 @@
       "id": "79",
       "title": {
         "en": "Spin Only",
-        "ko": "탈수만"
+        "ko": "탈수단독"
       }
     },
     {
@@ -763,6 +763,83 @@
       "title": {
         "en": "Mixed Load",
         "ko": "혼합 세탁"
+      }
+    },
+    {
+      "id": "a1",
+      "title": {
+        "en": "Normal",
+        "ko": "표준세탁"
+      }
+    },
+    {
+      "id": "a7",
+      "title": {
+        "en": "Product Care",
+        "ko": "제품 케어"
+      }
+    },
+    {
+      "id": "a9",
+      "title": {
+        "en": "Tide Pod Cold",
+        "ko": "Tide Pod 냉수"
+      }
+    },
+    {
+      "id": "ad",
+      "title": {
+        "en": "AI OptiWash+Dry",
+        "ko": "AI OptiWash+건조"
+      }
+    },
+    {
+      "id": "59",
+      "title": {
+        "en": "Perm Press",
+        "ko": "구김방지"
+      }
+    },
+    {
+      "id": "a8",
+      "title": {
+        "en": "Time Dry",
+        "ko": "시간건조"
+      }
+    },
+    {
+      "id": "aa",
+      "title": {
+        "en": "Air Fluff",
+        "ko": "송풍"
+      }
+    },
+    {
+      "id": "92",
+      "title": {
+        "en": "Jeans",
+        "ko": "청바지"
+      }
+    },
+    {
+      "id": "91",
+      "title": {
+        "en": "Energy Saving",
+        "ko": "에너지 절약"
+      }
+    },
+    {
+      "id": "4f",
+      "title": {
+        "en": "Eco Tub Clean",
+        "ko": "에코 무세제통세척"
+      }
+    },
+    {
+      "id": "4d",
+      "title": {
+        "en": "Power Tub Clean",
+        "ko": "강력 무세제통세척"
       }
     }
   ]

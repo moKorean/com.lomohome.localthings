@@ -80,6 +80,8 @@ def test_translation_matches_the_appliances_own_hrefs(path):
 # What each capture is, by the name upstream gave its file. A routing table
 # that changed under us would otherwise show up as nothing at all.
 _EXPECTED = {
+    "air_purifier_tp6x_hvtl_17k_8888": "air_purifier",
+    "dishwasher_tp6x_dw60m9970ss_8888": "dishwasher",
     "air_purifier_tp6x_vtl_16k_8888": "air_purifier",
     "airconditioner_tp6x_rac_16k_8888": "airconditioner",
     "airconditioner_tp6x_rac_16k_heat_8888": "airconditioner",
