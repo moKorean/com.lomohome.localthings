@@ -3,11 +3,13 @@
 import asyncio
 import copy
 import json
+import time
 from pathlib import Path
 
 import pytest
 import test_observe_state_on_failure as observe_tests
 
+from lib import session as session_module
 from lib.registry import appliances, fridge_doors, shared
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "sequences"
@@ -115,6 +117,7 @@ def device(Device):
     d._door_timer = None
     d._door_updates = {}
     d._door_task = None
+    d._door_read_failed = False
     d._tasks = set()
     d._settling = {}
     d._notified = set()
@@ -378,5 +381,73 @@ def test_a_poll_held_back_is_shown_when_the_door_read_fails(Device, monkeypatch)
         assert d.changes == []
         await clock.advance(3.01, d)
         assert d._values == {fridge_doors.COOLER_CAP: True, "alarm_contact": True}
+
+    asyncio.run(run())
+
+
+def test_a_door_read_that_always_fails_does_not_go_round(Device, monkeypatch):
+    """Each failure reconnects, and the new session reports both doors by itself."""
+    d, clock = device(Device), Clock()
+    reads = []
+
+    def both_doors_open():
+        d._on_notification(fridge_doors.COOLER, {"openState": "Open"})
+        d._on_notification(fridge_doors.FREEZER, {"openState": "Open"})
+
+    class Session:
+        async def read_resource(self, _path):
+            reads.append(clock.now)
+            both_doors_open()
+            raise TimeoutError
+
+    async def run():
+        d._session = Session()
+        await d._apply(d._resources)
+        monkeypatch.setattr(asyncio, "get_running_loop", lambda: clock)
+        both_doors_open()
+        for window in range(1, 6):
+            await clock.advance(window * 3.01, d)
+        assert len(reads) == 1
+        assert d._values == {fridge_doors.COOLER_CAP: True, "alarm_contact": True}
+        assert not d._door_updates
+
+    asyncio.run(run())
+
+
+def test_removal_during_a_door_read_leaves_no_session_open(Device, monkeypatch):
+    """Left open, it would hold the appliance's one place for this source port."""
+    d = device(Device)
+    d._poll_task = None
+    opened, still_open = [], set()
+
+    class Dtls:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def connect(self):
+            time.sleep(0.05)
+            opened.append(self)
+            still_open.add(self)
+
+        def start_reader(self):
+            pass
+
+        def get(self, *_args, **_kwargs):
+            raise TimeoutError
+
+        def close(self):
+            still_open.discard(self)
+
+    monkeypatch.setattr(session_module, "DtlsCoapSession", Dtls)
+    monkeypatch.setattr(session_module, "session_credentials", lambda *_: {})
+
+    async def run():
+        d._session = session_module.Session("10.0.0.1", 49154, "", "", log=lambda *_: None)
+        d._door_updates = {fridge_doors.COOLER: True}
+        d._flush_doors()
+        await asyncio.sleep(0.01)  # The handshake is under way.
+        await d.on_uninit()
+        await asyncio.gather(*d._tasks, return_exceptions=True)
+        assert len(opened) == 1 and not still_open
 
     asyncio.run(run())

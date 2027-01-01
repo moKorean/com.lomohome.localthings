@@ -42,7 +42,8 @@ and item 1 is raw cooler.
   after a short opening with one lost push, the two kept values can belong to different
   moments. If that read fails or is incomplete, use the two notifications, or with only
   one keep the last polled status. Discard the result if a newer push arrives during
-  the read. (Changed when merged. The tests on Homey Pro below ran a version that read
+  the read. A failed read reconnects, and the new session reports both doors again; those
+  two are then used without another read. (Changed when merged. The tests on Homey Pro below ran a version that read
   only when one resource had notified.)
 - Add a Fridge door GUI contact, history and Flow cards. Preserve the
   combined alarm and its Flow capability ID. The freezer resource still feeds
