@@ -30,6 +30,12 @@ SETTING_UI_LANGUAGE = "ui_language"
 STORE_HOST = "host"
 STORE_PORT = "port"
 STORE_SERIAL = "serial"
+# Only on an appliance connected with its owner key. Homey keeps a device's store in
+# the clear, which the pairing and repair views say before asking for the key.
+STORE_OWNER_IDENTITY = "owner_identity"
+STORE_OWNER_KEY = "owner_key"
+STORE_READ_MODE = "read_mode"
+STORE_EPHEMERAL_PORT = "ephemeral_source_port"
 
 # The DTLS/CoAP local API binds somewhere in this ephemeral range; which port
 # depends on firmware. Newer builds answer on 49154/49155, but older ones have
@@ -54,6 +60,13 @@ PLAINTEXT_PORTS = (5683, 49153)
 # the reference a run in five; with two it was answered every time, in 0.1-0.6s.
 PLAINTEXT_TIMEOUT_S = 2.5
 PLAINTEXT_RETRIES = 2
+
+# Reading an appliance one resource at a time (lib/per_href.py). Answers take
+# milliseconds; the timeout is for resources that are listed and never answer.
+PER_HREF_TIMEOUT_S = 2.5
+PER_HREF_BUDGET_S = 60.0
+# Every so many polls read everything known rather than only what a capability uses.
+PER_HREF_FULL_EVERY = 10
 
 # The OCF multicast port. It answers on every board whatever its real endpoint is, so
 # an appliance naming it has named nothing, and it is only ever tried last.

@@ -5,9 +5,7 @@ soundbars refuse every client certificate and answer only to the pre-shared key 
 was provisioned when the appliance was registered (reference #435). On the wire it is a
 different DTLS handshake and nothing else: past it, the same resources are served.
 
-**This is the transport half only.** Nothing in the app asks for a key or stores one.
-Where a per-appliance secret is kept, and how far the app should go in telling people
-how to obtain one, are the owner's decisions and are laid out in docs/BACKLOG.md.
+The user brings the key. The app says nothing about how to obtain one.
 
 The key is a credential for one appliance, so nothing here formats it into a message:
 an invalid one raises a fixed sentence, and the object prints as its class name.
@@ -16,11 +14,23 @@ an invalid one raises a fixed sentence, and the object prints as its class name.
 import re
 from uuid import UUID
 
+from .const import STORE_OWNER_IDENTITY, STORE_OWNER_KEY
+
 _KEY = re.compile(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{64}")
+
+_BAD_IDENTITY = "error.owner_identity_invalid"
+_BAD_KEY = "error.owner_key_invalid"
 
 
 class InvalidOwnerKey(ValueError):
-    """The identity or key is not usable. Never carries the value it refused."""
+    """The identity or key is not usable. Never carries the value it refused.
+
+    `error_key` names the sentence to show, as `ProbeFailure` does.
+    """
+
+    def __init__(self, error_key: str):
+        self.error_key = error_key
+        super().__init__(error_key)
 
 
 class OwnerKey:
@@ -32,13 +42,13 @@ class OwnerKey:
         try:
             parsed = UUID(str(identity).strip())
         except ValueError:
-            raise InvalidOwnerKey("the owner identity is not a UUID") from None
+            raise InvalidOwnerKey(_BAD_IDENTITY) from None
         if parsed.int == 0:
             # What an appliance nobody has registered reports as its owner.
-            raise InvalidOwnerKey("the owner identity is not a UUID")
+            raise InvalidOwnerKey(_BAD_IDENTITY)
         text = str(key).strip()
         if _KEY.fullmatch(text) is None:
-            raise InvalidOwnerKey("the owner key is not 128- or 256-bit hex")
+            raise InvalidOwnerKey(_BAD_KEY)
         self._identity = parsed.bytes
         self._key = bytes.fromhex(text)
 
@@ -47,6 +57,18 @@ class OwnerKey:
 
     def __reduce__(self):
         raise TypeError("an owner key is not serialised implicitly")
+
+    def to_store(self) -> dict:
+        """What the device's store keeps. The one place the key leaves this object."""
+        return {STORE_OWNER_IDENTITY: str(UUID(bytes=self._identity)),
+                STORE_OWNER_KEY: self._key.hex()}
+
+    @classmethod
+    def from_store(cls, store: dict) -> "OwnerKey | None":
+        """The key a paired appliance was given, or None if it uses the certificate."""
+        if not (store or {}).get(STORE_OWNER_KEY):
+            return None
+        return cls(store.get(STORE_OWNER_IDENTITY), store[STORE_OWNER_KEY])
 
     def provider(self):
         """The library's authentication provider for this key."""

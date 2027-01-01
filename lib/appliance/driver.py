@@ -15,10 +15,13 @@ from lib.const import (
     SETTING_LEAF_CERT,
     SETTING_LEAF_KEY,
     SETTING_PAIR_ENV,
+    STORE_EPHEMERAL_PORT,
     STORE_HOST,
     STORE_PORT,
+    STORE_READ_MODE,
     STORE_SERIAL,
 )
+from lib.owner_key import InvalidOwnerKey, OwnerKey
 from lib.registry import ac_mode_matrix
 from lib.resources import read_identity
 
@@ -35,6 +38,38 @@ _ISSUE_URL = "https://github.com/moKorean/com.lomohome.localthings/issues/new"
 # The capability the light Flow cards drive. Named once so the cards, the
 # listeners and the registry cannot drift apart.
 CAPABILITY_LIGHT = "localthings_display_light"
+
+
+class _KeyJob:
+    """One attempt with an owner key, run in the background and collected by polling.
+
+    `Homey.emit` gives up after 30 s and an attempt can take longer: an unanswered
+    handshake is 12 s by itself, and a Family Hub is read one resource at a time. The
+    outcome is dropped once collected, because a pairing outcome holds the key.
+    """
+
+    def __init__(self):
+        self._task = None
+
+    def start(self, work, language: str) -> dict:
+        """Run `work`, or refuse while something else runs.
+
+        Refused and not ignored, or the view would take the other one's outcome for its
+        own. The other is not cancelled, since that would not stop the probe's thread.
+        """
+        if self._task is not None and not self._task.done():
+            work.close()
+            raise ValueError(i18n.translate("error.still_working", language))
+        self._task = asyncio.create_task(work)
+        return {"running": True}
+
+    def status(self) -> dict:
+        if self._task is None:
+            return {"running": False}
+        if not self._task.done():
+            return {"running": True}
+        task, self._task = self._task, None
+        return {"running": False, **task.result()}
 
 
 class ApplianceDriver(driver.Driver):
@@ -425,6 +460,8 @@ class ApplianceDriver(driver.Driver):
         session.set_handler("discover_status", self._on_discover_status)
         session.set_handler("probe", self._on_probe)
         session.set_handler("resolve_name", self._on_resolve_name)
+        session.set_handler("owner_identity", self._on_owner_identity)
+        self._offer_key_job(session, self._pair_with_key)
 
     async def _language(self, data=None) -> str:
         """The UI language, preferring what the view just reported.
@@ -439,6 +476,60 @@ class ApplianceDriver(driver.Driver):
             await compat.remember_ui_language(self.homey, reported)
             return reported[:2].lower()
         return await compat.ui_language(self.homey)
+
+    # --- owner key --------------------------------------------------------
+
+    def _offer_key_job(self, session, connect) -> _KeyJob:
+        """Register `owner_key_start` and `owner_key_status` on one view's session.
+
+        `connect(host, owner_key, language)` does the work. The job belongs to the
+        session, so two open views cannot collect each other's outcome.
+        """
+        job = _KeyJob()
+
+        async def start(data=None, **_):
+            data = data or {}
+            language = await self._language(data)
+            host = (data.get("host") or "").strip()
+            if not host:
+                raise ValueError(i18n.translate("error.host_required", language))
+            try:
+                owner_key = OwnerKey(data.get("identity"), data.get("key"))
+            except InvalidOwnerKey as exc:
+                raise ValueError(i18n.translate(exc.error_key, language)) from None
+            return job.start(
+                self._attempt_key(connect, host, owner_key, language), language)
+
+        async def status(data=None, **_):
+            return job.status()
+
+        session.set_handler("owner_key_start", start)
+        session.set_handler("owner_key_status", status)
+        return job
+
+    async def _attempt_key(self, connect, host, owner_key, language) -> dict:
+        """`{"result": …}`, or `{"error": …}` with a sentence to show."""
+        self.log(f"connecting to {host} with an owner key")
+        try:
+            return {"result": await connect(host, owner_key, language)}
+        except probe.ProbeFailure as failure:
+            self.log(f"owner key on {host} failed: {failure}")
+            return {"error": i18n.translate(
+                failure.error_key, language, **failure.params)}
+        except ValueError as exc:
+            return {"error": str(exc)}
+        except Exception as exc:
+            self.log(f"owner key on {host} failed: {type(exc).__name__}")
+            return {"error": type(exc).__name__}
+
+    async def _pair_with_key(self, host, owner_key, language) -> dict:
+        result = await self._run(probe.probe, host, "", "", owner_key)
+        return await self._describe(host, result, language, owner_key)
+
+    async def _on_owner_identity(self, data=None, **_) -> dict:
+        """The owner identity an appliance reports, to fill the field with."""
+        host = ((data or {}).get("host") or "").strip()
+        return {"identity": await self._run(probe.owner_identity, host) if host else ""}
 
     async def _credentials(self) -> tuple[str, str]:
         return (
@@ -642,6 +733,8 @@ class ApplianceDriver(driver.Driver):
                         "message": i18n.translate(exc.error_key, language, **exc.params)
                         if getattr(exc, "error_key", "") in probe.NAMED_IN_DISCOVERY
                         else None,
+                        "needs_owner_key": getattr(exc, "error_key", "")
+                        == probe.OWNER_KEY_REQUIRED,
                         **await self._vendor_hint(host),
                     })
                     continue
@@ -698,9 +791,11 @@ class ApplianceDriver(driver.Driver):
             entry["device"] = self._device_payload(host, result, reg, language)
         return entry
 
-    def _device_payload(self, host: str, result: dict, reg, language: str) -> dict:
+    def _device_payload(self, host: str, result: dict, reg, language: str,
+                        owner_key: OwnerKey | None = None) -> dict:
         """The createDevice payload. Shared by discovery and manual entry so the
-        two cannot drift apart."""
+        two cannot drift apart. With an owner key it carries that too, and must not be
+        logged."""
         resources = result["resources"]
         identity = read_identity(resources)
         model = identity["model"].split("|")[0] or identity["description"]
@@ -716,6 +811,11 @@ class ApplianceDriver(driver.Driver):
                 STORE_HOST: host,
                 STORE_PORT: result["port"],
                 STORE_SERIAL: result["serial"],
+                **({} if owner_key is None else {
+                    **owner_key.to_store(),
+                    STORE_READ_MODE: result["read_mode"],
+                    STORE_EPHEMERAL_PORT: result["ephemeral_source_port"],
+                }),
             },
             "settings": {
                 "host": host,
@@ -742,13 +842,44 @@ class ApplianceDriver(driver.Driver):
         # It used to live in self._repair_device, which two repair sessions open at
         # once would share: the second to open would win, and the first webview's
         # "set the address by hand" would then move the second appliance to it.
+        session.set_handler(
+            "repair_state", self._for_session(self._on_repair_state, device))
+        session.set_handler("owner_identity", self._on_owner_identity)
+
+        async def connect(host, owner_key, _language):
+            target = self._repair_target(None, device)
+            result = await target.use_owner_key(owner_key, host)
+            self.log(f"repair: {target.get_name()} now uses an owner key at "
+                     f"{host}:{result['port']}")
+            return {"host": host, "port": result["port"]}
+
+        job = self._offer_key_job(session, connect)
         for name, handler in (
-            ("repair_state", self._on_repair_state),
             ("repair_test", self._on_repair_test),
             ("repair_find", self._on_repair_find),
             ("repair_host", self._on_repair_host),
         ):
-            session.set_handler(name, self._for_session(handler, device))
+            session.set_handler(
+                name, self._for_session(self._in_job(job, handler), device))
+
+    def _in_job(self, job, handler):
+        """`handler`, collected like a key attempt when the device has an owner key.
+
+        Reading such an appliance can outlast `Homey.emit`. Every other device is
+        answered directly, as before.
+        """
+        async def collected(device, data):
+            try:
+                return {"result": await handler(device, data)}
+            except Exception as exc:
+                return {"error": str(exc)[:200]}
+
+        async def run(device, data=None):
+            if OwnerKey.from_store(device.get_store()) is None:
+                return await handler(device, data)
+            return job.start(collected(device, data), await self._language(data))
+
+        return run
 
     def _for_session(self, handler, device):
         async def run(data=None, **_):
@@ -775,6 +906,14 @@ class ApplianceDriver(driver.Driver):
                     continue
         raise ValueError(_REPAIR_NO_DEVICE)
 
+    async def _device_credentials(self, device) -> tuple | None:
+        """What `probe.probe` needs after the host to reach this device, or None."""
+        owner_key = OwnerKey.from_store(device.get_store())
+        cert_pem, key_pem = await self._credentials()
+        if owner_key is not None:
+            return cert_pem, key_pem, owner_key
+        return (cert_pem, key_pem) if cert_pem and key_pem else None
+
     async def _on_repair_state(self, device, data=None) -> dict:
         await self._language(data)
         store = device.get_store() or {}
@@ -794,6 +933,8 @@ class ApplianceDriver(driver.Driver):
             "serial": store.get(STORE_SERIAL),
             "available": bool(device.get_available()),
             "certificate": certificate,
+            # Whether, never what.
+            "owner_key": OwnerKey.from_store(store) is not None,
         }
 
     async def _on_repair_test(self, device, data=None) -> dict:
@@ -805,8 +946,8 @@ class ApplianceDriver(driver.Driver):
         """
         store = device.get_store() or {}
         host = store.get(STORE_HOST)
-        cert_pem, key_pem = await self._credentials()
-        if not cert_pem or not key_pem:
+        credentials = await self._device_credentials(device)
+        if credentials is None:
             return {"ok": False, "reason": "no_credentials"}
         try:
             result = await device.check_now()
@@ -826,17 +967,18 @@ class ApplianceDriver(driver.Driver):
         serial = str(store.get(STORE_SERIAL) or "")
         if not serial or ":" in serial:
             return {"ok": False, "reason": "no_serial"}
-        cert_pem, key_pem = await self._credentials()
-        if not cert_pem or not key_pem:
+        credentials = await self._device_credentials(device)
+        if credentials is None:
             return {"ok": False, "reason": "no_credentials"}
 
         for host, _port in await discovery.sweep():
             try:
-                result = await self._run(probe.probe, host, cert_pem, key_pem)
+                result = await self._run(probe.probe, host, *credentials)
             except Exception:
                 continue
             if str(result["serial"]) != serial:
                 continue
+            await device.adopt_access(result)
             await self._repoint(device, host, result["port"])
             return {"ok": True, "host": host, "port": result["port"]}
         return {"ok": False, "reason": "not_found"}
@@ -847,11 +989,11 @@ class ApplianceDriver(driver.Driver):
         if not host:
             raise ValueError(i18n.translate(
                 "error.host_required", await compat.ui_language(self.homey)))
-        cert_pem, key_pem = await self._credentials()
-        if not cert_pem or not key_pem:
+        credentials = await self._device_credentials(device)
+        if credentials is None:
             return {"ok": False, "reason": "no_credentials"}
         try:
-            result = await self._run(probe.probe, host, cert_pem, key_pem)
+            result = await self._run(probe.probe, host, *credentials)
         except probe.ProbeFailure as failure:
             # A new reason rather than 'unreachable': the view's own text for that one
             # says to check the address, which is wrong advice for a refused
@@ -871,6 +1013,7 @@ class ApplianceDriver(driver.Driver):
             # control the wrong thing, so this is refused rather than confirmed.
             return {"ok": False, "reason": "wrong_device",
                     "expected": expected, "found": found}
+        await device.adopt_access(result)
         await self._repoint(device, host, result["port"])
         return {"ok": True, "host": host, "port": result["port"]}
 
@@ -930,9 +1073,20 @@ class ApplianceDriver(driver.Driver):
             # blocking and knows nothing about who is looking. The detail it carries
             # is for the log; the user gets the sentence for their own failure.
             self.log(f"probe {host} failed: {failure}")
+            if failure.error_key == probe.OWNER_KEY_REQUIRED:
+                return {
+                    "owner_key_required": True,
+                    "message": i18n.translate(
+                        failure.error_key, language, **failure.params),
+                    "identity": await self._run(probe.owner_identity, host),
+                }
             raise ValueError(i18n.translate(
                 failure.error_key, language, **failure.params)) from failure
+        return await self._describe(host, result, language)
 
+    async def _describe(self, host: str, result: dict, language: str,
+                        owner_key: OwnerKey | None = None) -> dict:
+        """What the pairing view needs to add the appliance at `host`, or to report it."""
         resources = result["resources"]
         reg = registry.resolve(resources, result.get("device_types") or ())
         identity = read_identity(resources)
@@ -979,7 +1133,7 @@ class ApplianceDriver(driver.Driver):
             "model": model,
             "registry": reg.name,
             "capability_count": len(capabilities),
-            "device": self._device_payload(host, result, reg, language),
+            "device": self._device_payload(host, result, reg, language, owner_key),
         }
 
     async def _run(self, fn, *args):

@@ -32,7 +32,7 @@
     background: #eeeef2; padding: 1px 5px; border-radius: 5px; color: var(--text);
   }
   label { display: block; font-weight: 600; margin: 12px 0 4px; font-size: 13px; }
-  input[type=text] {
+  input[type=text], input[type=password] {
     width: 100%; padding: 9px; font-size: 15px;
     border: 1px solid var(--border); border-radius: 6px;
   }
@@ -69,7 +69,7 @@
   .meta { color: var(--muted); font-size: 12.5px; margin-top: 14px; }
   a { color: var(--blue); font-size: 13px; }
   .hidden { display: none; }
-  #report { margin-top: 12px; }
+  #report, #key-step { margin-top: 12px; }
   textarea {
     width: 100%; margin-top: 8px; padding: 9px; border: 1px solid var(--border);
     border-radius: 6px; font-family: ui-monospace, Menlo, monospace; font-size: 11px;
@@ -105,6 +105,10 @@
     <h2 id="t-setup-title"></h2>
     <p id="t-setup-lede"></p>
     <ol id="setup-steps"></ol>
+    <div class="manual-cta">
+      <p class="meta" id="t-key-no-certificate"></p>
+      <button id="btn-key-setup" class="secondary"><span id="t-key-open-setup"></span></button>
+    </div>
   </div>
 
   <div id="search-step" class="card hidden">
@@ -140,6 +144,25 @@
     <button id="btn-connect"><span id="t-connect"></span></button>
     <div id="msg" class="msg"></div>
     <div id="summary" class="summary hidden"></div>
+    <div id="key-cta" class="manual-cta">
+      <button id="btn-key-open" class="secondary"><span id="t-key-open"></span></button>
+    </div>
+  </div>
+
+  <!-- For an appliance that takes its own owner key instead of the certificate. The
+       view says what is done with the key and never how to get one. -->
+  <div id="key-step" class="card hidden">
+    <h2 id="t-key-title"></h2>
+    <p id="t-key-lede"></p>
+    <label id="t-key-identity" for="key-identity"></label>
+    <input type="text" id="key-identity" autocomplete="off" autocapitalize="off"
+           autocorrect="off" spellcheck="false" />
+    <label id="t-key-key" for="key-key"></label>
+    <input type="password" id="key-key" autocomplete="off" autocapitalize="off"
+           autocorrect="off" spellcheck="false" />
+    <p class="msg warn" id="t-key-notice"></p>
+    <button id="btn-key"><span id="t-key-connect"></span></button>
+    <div id="key-msg" class="msg"></div>
   </div>
 
   <!-- Only appears when an appliance answered but its type is not mapped yet. The
@@ -224,6 +247,20 @@
       unsupportedHint: 'Model {0}, {1} resources. Please open an issue with this model number so support can be added.',
       creating: 'Connected. Adding the appliance…',
       capabilities: '{0} controls available',
+      keyTitle: 'Connect with an owner key',
+      keyLede: 'Some appliances accept only their own owner key, such as Family Hub refrigerators and some LCD ovens and washer-dryers. If you already have the key for this appliance, enter it here.',
+      keyNotice: 'The key is stored on your Homey without encryption, and is not shown again after it is saved. Anyone who has it can control this appliance on your network.',
+      keyIdentity: 'Owner identity (UUID)',
+      keyKey: 'Owner key (32 or 64 hexadecimal characters)',
+      keyConnecting: 'Connecting with the key and reading the appliance… this can take two minutes.',
+      keyNeedBoth: 'Enter both the owner identity and the owner key.',
+      keyFormat_identity: 'The owner identity has to be a UUID, for example 12345678-1234-1234-1234-123456789abc.',
+      keyFormat_key: 'The owner key has to be 32 or 64 hexadecimal characters (0-9, a-f).',
+      keyLost: 'The app no longer knows about this attempt. Try again.',
+      keyOpen: 'Use an owner key',
+      keyEnter: 'Enter key',
+      keyConnect: 'Connect with the key',
+      keyNoCertificate: 'If your appliance uses an owner key, it can be added without a certificate.',
     },
     ko: {
       hostNoteOctet: '마지막 숫자만 입력하세요. Homey가 이 서브넷에 있으니 가전도 같은 서브넷에 있습니다. 다른 서브넷이라면 주소 전체를 입력하세요.',
@@ -276,6 +313,20 @@
       unsupportedHint: '모델 {0}, 리소스 {1}개. 지원 추가를 위해 이 모델명으로 이슈를 등록해 주세요.',
       creating: '연결됨. 가전을 추가하는 중…',
       capabilities: '사용 가능한 항목 {0}개',
+      keyTitle: '소유자 키로 연결',
+      keyLede: '패밀리허브 냉장고와 일부 LCD 오븐, 세탁건조기처럼 기기 고유의 소유자 키만 받는 가전이 있습니다. 이 가전의 키를 이미 갖고 있다면 여기에 입력하세요.',
+      keyNotice: '키는 Homey에 암호화되지 않은 채로 저장되며, 저장한 뒤에는 다시 보여 주지 않습니다. 이 키를 가진 사람은 같은 네트워크에서 이 가전을 제어할 수 있습니다.',
+      keyIdentity: '소유자 식별자 (UUID)',
+      keyKey: '소유자 키 (16진수 32자리 또는 64자리)',
+      keyConnecting: '키로 연결해 가전 상태를 읽는 중… 2분 정도 걸릴 수 있습니다.',
+      keyNeedBoth: '소유자 식별자와 소유자 키를 모두 입력하세요.',
+      keyFormat_identity: '소유자 식별자는 UUID 형식이어야 합니다. 예: 12345678-1234-1234-1234-123456789abc',
+      keyFormat_key: '소유자 키는 32자리 또는 64자리 16진수(0-9, a-f)여야 합니다.',
+      keyLost: '앱이 이 연결 시도를 더 이상 알지 못합니다. 다시 시도하세요.',
+      keyOpen: '소유자 키 사용',
+      keyEnter: '키 입력',
+      keyConnect: '키로 연결',
+      keyNoCertificate: '소유자 키를 쓰는 가전이라면 인증서 없이도 추가할 수 있습니다.',
     },
   };
 
@@ -325,8 +376,8 @@
     document.getElementById(id).classList.toggle('hidden', !visible);
   }
 
-  function message(kind, text, loading) {
-    var el = document.getElementById('msg');
+  function message(kind, text, loading, id) {
+    var el = document.getElementById(id || 'msg');
     el.className = 'msg ' + (kind || '');
     el.innerHTML = (loading ? '<span class="spinner"></span>' : '')
       + (text || '').replace(/</g, '&lt;');
@@ -358,6 +409,11 @@
       field.removeAttribute('maxlength');
     }
     setText('t-connect', t('connect'));
+    applyKeyStrings();
+    setText('t-key-connect', t('keyConnect'));
+    setText('t-key-open', t('keyOpen'));
+    setText('t-key-open-setup', t('keyOpen'));
+    setText('t-key-no-certificate', t('keyNoCertificate'));
     var ol = document.getElementById('setup-steps');
     ol.innerHTML = '';
     STRINGS[LANG].setupSteps.forEach(function (step) {
@@ -457,6 +513,20 @@
       + lines.map(function (l) {
           return '<div class="others-line">' + l.replace(/</g, '&lt;') + '</div>';
         }).join('');
+    others.forEach(function (o, i) {
+      if (!o.needs_owner_key) return;
+      var enter = document.createElement('button');
+      enter.className = 'secondary';
+      enter.textContent = t('keyEnter');
+      enter.addEventListener('click', function () {
+        document.getElementById('host').value = SUBNET && o.host.indexOf(SUBNET + '.') === 0
+          ? o.host.slice(SUBNET.length + 1) : o.host;
+        show('search-step', false);
+        show('host-step', true);
+        openKeyForm();
+      });
+      box.querySelectorAll('.others-line')[i].appendChild(enter);
+    });
   }
 
   function renderState(state) {
@@ -655,25 +725,141 @@
       })
       .then(function (result) {
         button.disabled = false;
-        if (!result.recognised) {
-          message('warn', t('unsupported') + '\n'
-            + t('unsupportedHint', result.model, result.resource_count));
-          showReport(result);
-          return;
+        if (result.owner_key_required) {
+          message('warn', result.message);
+          return openKeyForm(result.identity);
         }
-        message('ok', t('creating'), true);
-        var summary = document.getElementById('summary');
-        summary.textContent = result.model + ' · ' + t('capabilities', result.capability_count);
-        show('summary', true);
-        return H.createDevice(result.device)
-          .catch(function (err) {
-            throw new Error(t('createFailed', result.model, describe(err)));
-          })
-          .then(function () { return H.done(); });
+        return addResult(result);
       })
       .catch(function (err) {
         button.disabled = false;
         message('err', describe(err));
+      });
+  }
+
+  // `id` is where the messages go: both forms end here.
+  function addResult(result, id) {
+    if (!result.recognised) {
+      message('warn', t('unsupported') + '\n'
+        + t('unsupportedHint', result.model, result.resource_count), false, id);
+      showReport(result);
+      return;
+    }
+    message('ok', t('creating'), true, id);
+    var summary = document.getElementById('summary');
+    summary.textContent = result.model + ' · ' + t('capabilities', result.capability_count);
+    show('summary', true);
+    // What Homey rejects with is not shown after a key was entered: it may quote the
+    // payload, and that holds the key.
+    return H.createDevice(result.device)
+      .catch(function (err) {
+        throw new Error(t('createFailed', result.model, id ? t('unknownError') : describe(err)));
+      })
+      .then(function () { return H.done(); });
+  }
+
+  // --- owner key ------------------------------------------------------------
+  //
+  // The same checks as lib/owner_key.py, so a typo is named before anything connects.
+  // The driver checks again. The fields are emptied once the key has been used.
+  function readKeyForm() {
+    var identity = document.getElementById('key-identity').value.trim();
+    var key = document.getElementById('key-key').value.replace(/\s+/g, '');
+    if (!identity || !key) throw new Error(t('keyNeedBoth'));
+    if (!/^[0-9a-f]{8}(-?[0-9a-f]{4}){3}-?[0-9a-f]{12}$/i.test(identity)
+        || /^[0-]+$/.test(identity)) {
+      throw new Error(t('keyFormat_identity'));
+    }
+    if (!/^([0-9a-f]{32}|[0-9a-f]{64})$/i.test(key)) throw new Error(t('keyFormat_key'));
+    return { identity: identity, key: key };
+  }
+
+  function clearKeyForm() {
+    document.getElementById('key-key').value = '';
+    document.getElementById('key-identity').value = '';
+  }
+
+  function applyKeyStrings() {
+    setText('t-key-title', t('keyTitle'));
+    setText('t-key-lede', t('keyLede'));
+    setText('t-key-notice', t('keyNotice'));
+    setText('t-key-identity', t('keyIdentity'));
+    setText('t-key-key', t('keyKey'));
+  }
+
+  var suggested = '';
+
+  // A suggestion belongs to the address it was read from.
+  function dropSuggestion() {
+    var field = document.getElementById('key-identity');
+    if (suggested && field.value === suggested) field.value = '';
+    suggested = '';
+  }
+
+  // The identity an appliance reports about itself, unless one is typed already.
+  function suggestIdentity(host) {
+    H.emit('owner_identity', { host: host })
+      .then(function (r) {
+        var field = document.getElementById('key-identity');
+        if (r && r.identity && !field.value && host === resolvedHost()) field.value = suggested = r.identity;
+      })
+      .catch(function () { /* only a suggestion */ });
+  }
+
+  // Started, then polled: the attempt outlasts the 30 s Homey.emit allows.
+  function connectWithKey(host) {
+    var form = readKeyForm();
+    return H.emit('owner_key_start',
+      { host: host, identity: form.identity, key: form.key, language: LANG })
+      .then(collect);
+  }
+
+  // The outcome of something the driver runs in the background, or `state` itself when
+  // it was answered directly.
+  function collect(state) {
+    if (!('running' in state)) return state;
+    if (!state.running) {
+      if (state.error) throw new Error(state.error);
+      if (!state.result) throw new Error(t('keyLost'));
+      return state.result;
+    }
+    return new Promise(function (resolve) { setTimeout(resolve, 1200); })
+      .then(function () { return H.emit('owner_key_status', {}); })
+      .then(collect);
+  }
+
+  function openKeyForm(identity) {
+    show('setup', false);
+    show('host-step', true);
+    show('key-cta', false);
+    show('key-step', true);
+    var host = resolvedHost();
+    if (identity) document.getElementById('key-identity').value = suggested = identity;
+    else if (validHost(host, hostWasPrefixed())) suggestIdentity(host);
+    document.getElementById('key-step').scrollIntoView({ block: 'nearest' });
+  }
+
+  function connectKey() {
+    var button = document.getElementById('btn-key');
+    var say = function (kind, text, loading) { message(kind, text, loading, 'key-msg'); };
+    var host = resolvedHost();
+    if (!host) return say('err', t('needHost'));
+    if (!validHost(host, hostWasPrefixed())) return say('err', t('badHost', host));
+    var attempt;
+    try { attempt = connectWithKey(host); } catch (err) { return say('err', describe(err)); }
+    show('summary', false);
+    message('', '');
+    button.disabled = true;
+    say('', t('keyConnecting'), true);
+    attempt
+      .then(function (result) {
+        clearKeyForm();
+        return addResult(result, 'key-msg');
+      })
+      .then(function () { button.disabled = false; })
+      .catch(function (err) {
+        button.disabled = false;
+        say('err', describe(err));
       });
   }
 
@@ -769,6 +955,11 @@
     H = ref;
     try { H.ready(); } catch (e) { /* ignore */ }
     document.getElementById('btn-connect').addEventListener('click', connect);
+    document.getElementById('btn-key').addEventListener('click', connectKey);
+    document.getElementById('host').addEventListener('input', dropSuggestion);
+    ['btn-key-open', 'btn-key-setup'].forEach(function (id) {
+      document.getElementById(id).addEventListener('click', function () { openKeyForm(); });
+    });
     document.getElementById('btn-search').addEventListener('click', search);
     document.getElementById('btn-manual').addEventListener('click', function (e) {
       e.preventDefault();

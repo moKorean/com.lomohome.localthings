@@ -99,7 +99,7 @@ def test_the_device_move_carries_the_session_with_it():
     )
     body = ast.unparse(function)
     assert "_session.close" in body, "the old session is left open"
-    assert "Session(" in body, "no new session is built at the new address"
+    assert "_make_session(" in body, "no new session is built at the new address"
     assert "_remember_location" in body, "the address is not persisted"
     assert "_observing = False" in body, "observe state outlives the session"
     assert "_sync_settings" in body, "the settings keep showing the old address"

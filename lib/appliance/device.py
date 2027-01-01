@@ -32,14 +32,18 @@ from lib.const import (
     RELOCATE_AFTER_FAILURES,
     SETTING_LEAF_CERT,
     SETTING_LEAF_KEY,
+    STORE_EPHEMERAL_PORT,
     STORE_HOST,
     STORE_PORT,
+    STORE_READ_MODE,
     STORE_SERIAL,
     UNAVAILABLE_AFTER_FAILURES,
     WRITE_SETTLE_S,
 )
+from lib.owner_key import OwnerKey
 from lib.registry import courses
 from lib.registry.base import ValueNotAdvertised
+from lib.registry.shared import is_door
 from lib.resources import read_serial
 from lib.session import Session
 
@@ -168,11 +172,20 @@ def _fold_items(cached: list, written: list) -> list:
 
 class ApplianceDevice(device.Device):
 
+    # None on every appliance that takes the certificate, which then never touches any
+    # of what follows from it.
+    _owner_key: OwnerKey | None = None
+    _read_mode: str | None = None
+    _ephemeral_port = False
+
     async def on_init(self) -> None:
         store = self.get_store()
         self._host = store.get(STORE_HOST)
         self._port = int(store.get(STORE_PORT))
         self._serial = str(store.get(STORE_SERIAL) or "")
+        self._owner_key = OwnerKey.from_store(store)
+        self._read_mode = store.get(STORE_READ_MODE) or None
+        self._ephemeral_port = bool(store.get(STORE_EPHEMERAL_PORT))
         self._failures = 0
         self._registry = None
         self._resources: dict = {}
@@ -212,13 +225,9 @@ class ApplianceDevice(device.Device):
         # The certificate lives at app level, not in the device store, so
         # rotating it repairs every paired appliance at once instead of needing
         # each one re-paired.
-        self._session = Session(
-            self._host,
-            self._port,
+        self._session = self._make_session(
             await compat.setting_get(self.homey, SETTING_LEAF_CERT),
             await compat.setting_get(self.homey, SETTING_LEAF_KEY),
-            log=self.log,
-            on_notification=self._on_notification,
         )
 
         for capability in self.get_capabilities():
@@ -240,6 +249,23 @@ class ApplianceDevice(device.Device):
         if self._poll_task is not None:
             self._poll_task.cancel()
         await self._session.close()
+
+    def _make_session(self, cert_pem, key_pem) -> Session:
+        extra = {} if self._owner_key is None else {
+            "owner_key": self._owner_key,
+            "read_mode": self._read_mode,
+            "ephemeral_port": self._ephemeral_port,
+        }
+        return Session(self._host, self._port, cert_pem, key_pem, log=self.log,
+                       on_notification=self._on_notification, **extra)
+
+    async def _probe_args(self) -> tuple | None:
+        """What `probe.probe` needs after the host, or None with no way to connect."""
+        cert_pem = await compat.setting_get(self.homey, SETTING_LEAF_CERT)
+        key_pem = await compat.setting_get(self.homey, SETTING_LEAF_KEY)
+        if self._owner_key is not None:
+            return cert_pem, key_pem, self._owner_key
+        return (cert_pem, key_pem) if cert_pem and key_pem else None
 
     # --- polling ----------------------------------------------------------
 
@@ -286,10 +312,15 @@ class ApplianceDevice(device.Device):
         reads.
         """
         own = set(self.get_capabilities())
-        return sorted({
+        hrefs = {
             spec.href for spec in self._registry.specs
             if spec.capability in own and spec.href in self._resources
-        })
+        }
+        # The door contact is read from every door resource at once. `/device/0` brings
+        # them all; read one by one, a door left out would stay open in the cache.
+        if self._owner_key is not None and "alarm_contact" in own:
+            hrefs |= {href for href in self._resources if is_door(href)}
+        return sorted(hrefs)
 
     async def _try_observe(self) -> None:
         """Subscribe, then let a later poll judge whether push actually works.
@@ -467,6 +498,10 @@ answers none is a different case, and the living-room air conditioner here
     async def _apply_href(self, href: str) -> None:
         if self._registry is None:
             return
+        if self._owner_key is not None and is_door(href):
+            # Bound to one door resource and read from all of them.
+            spec = self._registry.spec_for("alarm_contact", self._resources)
+            href = spec.href if spec else href
         try:
             await self._apply(self._resources, only_href=href)
         except Exception as exc:
@@ -540,6 +575,9 @@ answers none is a different case, and the living-room air conditioner here
         """
         if probe.peer_holds_stale_session(exc):
             return i18n.translate("error.handshake_refused", self._language)
+        if self._owner_key is not None and probe.refuses_owner_key(exc):
+            return i18n.translate("error.owner_key_refused", self._language,
+                                  host=str(self._host))
         return i18n.translate("error.unreachable", self._language,
                               host=str(self._host))
 
@@ -605,18 +643,15 @@ answers none is a different case, and the living-room air conditioner here
         needs. The observe flags are cleared because the subscriptions belonged to
         the session that just closed.
         """
-        cert_pem = await compat.setting_get(self.homey, SETTING_LEAF_CERT)
-        key_pem = await compat.setting_get(self.homey, SETTING_LEAF_KEY)
-        if not cert_pem or not key_pem:
+        credentials = await self._probe_args()
+        if credentials is None:
             raise RuntimeError(i18n.translate("error.no_credentials", self._language))
 
+        self._session.retired = True
         with contextlib.suppress(Exception):
             await self._session.close()
         await self._remember_location(host, port)
-        self._session = Session(
-            self._host, self._port, cert_pem, key_pem,
-            log=self.log, on_notification=self._on_notification,
-        )
+        self._session = self._make_session(*credentials[:2])
         self._observing = False
         self._observe_pending = False
         self._observe_attempted_at = 0.0
@@ -624,6 +659,69 @@ answers none is a different case, and the living-room air conditioner here
         # not evidence about this one.
         self._observe_silent_rounds = 0
         await self._sync_settings()
+
+    async def adopt_access(self, result: dict) -> None:
+        """Take over how a probe had to connect and read, ahead of `move_to`.
+
+        Nothing to take over on an appliance that uses the certificate.
+        """
+        if self._owner_key is None:
+            return
+        access = self._access(result)
+        self._read_mode = access[STORE_READ_MODE]
+        self._ephemeral_port = access[STORE_EPHEMERAL_PORT]
+        try:
+            await self._store(access)
+        except Exception as exc:
+            # As with the address below: it works until the restart, and Repair then.
+            self.log(f"storing how this appliance is read failed: {exc}")
+
+    @staticmethod
+    def _access(result: dict) -> dict:
+        return {STORE_READ_MODE: result.get("read_mode"),
+                STORE_EPHEMERAL_PORT: bool(result.get("ephemeral_source_port"))}
+
+    async def _store(self, values: dict) -> None:
+        """Persist all of `values` or put back what was there, and raise."""
+        before = dict(self.get_store() or {})
+        try:
+            for key, value in values.items():
+                await self._store_one(key, value)
+        except Exception:
+            for key in values:
+                with contextlib.suppress(Exception):
+                    await self._store_one(key, before.get(key))
+            raise
+
+    async def _store_one(self, key: str, value) -> None:
+        result = self.set_store_value(key, value)
+        if hasattr(result, "__await__"):
+            await result
+
+    async def use_owner_key(self, owner_key: OwnerKey, host: str) -> dict:
+        """Connect with a key the user entered in Repair, and keep it if it works.
+
+        Nothing changes unless the appliance answered over it and is still this one, so
+        a mistyped key leaves a working device alone.
+        """
+        result = await self._session.while_closed(probe.probe, host, "", "", owner_key)
+        found = str(result["serial"])
+        if self._identity_is_verifiable() and found != self._serial:
+            raise ValueError(i18n.translate(
+                "error.wrong_device", self._language,
+                host=host, expected=self._serial, found=found))
+        try:
+            await self._store({**owner_key.to_store(), **self._access(result)})
+        except Exception as exc:
+            # The type alone: Homey's message could quote what it was given.
+            self.log(f"storing the owner key failed: {type(exc).__name__}")
+            raise ValueError(i18n.translate(
+                "error.owner_key_not_saved", self._language)) from None
+        self._owner_key = owner_key
+        self._read_mode = result.get("read_mode")
+        self._ephemeral_port = bool(result.get("ephemeral_source_port"))
+        await self.move_to(host, result["port"])
+        return result
 
     async def _remember_location(self, host: str, port: int) -> None:
         """Persist a new address and reflect it in the settings the user sees."""
@@ -680,9 +778,11 @@ answers none is a different case, and the living-room air conditioner here
         it is stable enough to have gone unnoticed; outside it the stored port goes
         stale at the first power cut (issue #14). Costs two small datagrams when
         nothing has moved, and the serial still has to match before anything changes:
-        the address may have been handed to a different appliance meanwhile.
+        the address may have been handed to a different appliance meanwhile. An
+        appliance with an owner key may report no usable serial and is followed anyway:
+        no other one completes a handshake with its key.
         """
-        if not self._identity_is_verifiable():
+        if not self._identity_is_verifiable() and self._owner_key is None:
             return False
         loop = asyncio.get_running_loop()
         moved = await loop.run_in_executor(None, probe.moved_ports, self._host, self._port)
@@ -694,19 +794,19 @@ answers none is a different case, and the living-room air conditioner here
             return False
         if (self._host, moved) == self._not_ours:
             return False
-        cert_pem = await compat.setting_get(self.homey, SETTING_LEAF_CERT)
-        key_pem = await compat.setting_get(self.homey, SETTING_LEAF_KEY)
-        if not cert_pem or not key_pem:
+        credentials = await self._probe_args()
+        if credentials is None:
             return False
         self.log(f"{self._host} now advertises {moved} instead of {self._port}")
         # The probe binds the source port this session is pinned to.
         await self._session.close()
         result = await loop.run_in_executor(
-            None, probe.probe, self._host, cert_pem, key_pem)
-        if str(result["serial"]) != self._serial:
+            None, probe.probe, self._host, *credentials)
+        if self._identity_is_verifiable() and str(result["serial"]) != self._serial:
             self.log(f"{self._host} is a different appliance now; not following it")
             self._not_ours = (self._host, moved)
             return False
+        await self.adopt_access(result)
         await self.move_to(self._host, result["port"])
         return True
 
@@ -719,9 +819,8 @@ answers none is a different case, and the living-room air conditioner here
         being wrong about that would only cost time, whereas skipping the serial
         check would risk binding to the wrong appliance.
         """
-        cert_pem = await compat.setting_get(self.homey, SETTING_LEAF_CERT)
-        key_pem = await compat.setting_get(self.homey, SETTING_LEAF_KEY)
-        if not cert_pem or not key_pem:
+        credentials = await self._probe_args()
+        if credentials is None:
             return False
         if not self._identity_is_verifiable():
             self.log("cannot relocate: this appliance reports no usable serial")
@@ -740,13 +839,14 @@ answers none is a different case, and the living-room air conditioner here
                 continue
             try:
                 result = await loop.run_in_executor(
-                    None, probe.probe, host, cert_pem, key_pem
+                    None, probe.probe, host, *credentials
                 )
             except Exception:
                 continue
             if str(result["serial"]) != self._serial:
                 continue
             self.log(f"found at {host}:{result['port']}; updating")
+            await self.adopt_access(result)
             await self.move_to(host, result["port"])
             return True
 
@@ -779,7 +879,8 @@ answers none is a different case, and the living-room air conditioner here
         hood pick up a corrected mapping without being deleted and re-added. It
         compares before acting, so a card run costs a comparison.
         """
-        if not await compat.setting_get(self.homey, SETTING_LEAF_CERT):
+        if (self._owner_key is None
+                and not await compat.setting_get(self.homey, SETTING_LEAF_CERT)):
             # Distinct from a network failure, and fixable in one place, so say
             # where rather than reporting a bare connection error.
             raise RuntimeError(i18n.translate("error.no_credentials", self._language))
@@ -816,6 +917,8 @@ answers none is a different case, and the living-room air conditioner here
         # Both calls compare before acting, so the steady-state cost is a comparison.
         await self._sync_capabilities()
         await self._sync_capability_options()
+        if self._owner_key is not None:
+            self._session.interest = set(self._observable_hrefs())
         await self._apply(self._resources)
         await self.set_available()
 
@@ -883,7 +986,12 @@ answers none is a different case, and the living-room air conditioner here
 
         # Removals last: a device briefly holding both sets is harmless, whereas a
         # device that has had everything removed and then fails to add is not.
-        for capability in sorted(current - wanted):
+        # Nor is anything removed for a resource that is listed and has not answered yet:
+        # a lost reply would take the Flows that use it along.
+        unheard = set() if self._owner_key is None else {
+            spec.capability for spec in self._registry.specs
+            if spec.href in self._session.missing}
+        for capability in sorted(current - wanted - unheard):
             # No washer meters its power, so its empty tile goes. Whether an oven or a
             # range answers -500 only while idle is unmeasured, so a tile that has ever
             # shown a number stays: removing it would break the Flows that use it.

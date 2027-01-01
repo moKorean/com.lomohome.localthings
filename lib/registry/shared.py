@@ -648,6 +648,11 @@ SOUND = (
 # --- doors ---------------------------------------------------------------
 
 
+def is_door(href: str) -> bool:
+    """Whether `href` is one of the resources `_open_states` reads."""
+    return href == "/doors/vs/0" or href.startswith(("/door/", "/kimchidoors/"))
+
+
 def _open_states(resources) -> list:
     """Every door state this appliance reports, from wherever it reports it.
 
@@ -677,7 +682,7 @@ def _open_states(resources) -> list:
                     state = item.get("x.com.samsung.da.openState") or item.get("openState")
                     if state is not None:
                         states.append(state)
-        elif href.startswith("/door/") or href.startswith("/kimchidoors/"):
+        elif is_door(href):
             # `/kimchidoors/<slot>/vs/0` is a third spelling, on the
             # three-compartment kimchi refrigerators. It was missed until
             # 2026-08-10: the one-door variant reports `/door/onedoorkimchi/vs/0`

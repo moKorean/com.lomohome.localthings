@@ -30,7 +30,7 @@
   .facts span:first-child { color: var(--muted); }
   .facts span:last-child { font-family: ui-monospace, Menlo, monospace; word-break: break-all; }
   label { display: block; font-weight: 600; margin: 12px 0 4px; font-size: 13px; }
-  input[type=text] {
+  input[type=text], input[type=password] {
     width: 100%; padding: 9px; font-size: 15px;
     border: 1px solid var(--border); border-radius: 6px;
   }
@@ -86,6 +86,20 @@
     <button id="btn-host"><span id="t-manual-apply"></span></button>
     <div id="manual-msg" class="msg"></div>
   </div>
+
+  <div class="card hidden" id="key-card">
+    <h2 id="t-key-title"></h2>
+    <p id="t-key-lede"></p>
+    <label id="t-key-identity" for="key-identity"></label>
+    <input type="text" id="key-identity" autocomplete="off" autocapitalize="off"
+           autocorrect="off" spellcheck="false" />
+    <label id="t-key-key" for="key-key"></label>
+    <input type="password" id="key-key" autocomplete="off" autocapitalize="off"
+           autocorrect="off" spellcheck="false" />
+    <p class="msg warn" id="t-key-notice"></p>
+    <button id="btn-key"><span id="t-key-save"></span></button>
+    <div id="key-msg" class="msg"></div>
+  </div>
 </div>
 
 <script type="text/javascript">
@@ -102,7 +116,7 @@
       fHost: 'IP address', fPort: 'DTLS port', fSerial: 'Serial', fCert: 'Certificate',
       certOk: 'valid until {0}', certNone: 'not configured', certBad: 'has a problem',
       certExpired: 'expired {0}',
-      certNoneMsg: 'Set a certificate up in Settings → Apps → SmartThings Local first; nothing here can connect without one.',
+      certNoneMsg: 'Set a certificate up in Settings → Apps → SmartThings Local first; nothing here can connect without one. An appliance with its own owner key is the exception: enter that key below.',
       certBadMsg: 'The stored certificate is unusable: {0}',
       certExpiredMsg: 'Mint a new certificate and paste it in Settings → Apps → SmartThings Local. Appliances reject an expired one.',
       actionsTitle: 'Reconnect',
@@ -122,6 +136,20 @@
       manualApply: 'Apply',
       needHost: 'Enter an IP address.',
       done: 'Done — you can close this window.',
+      keyTitle: 'Owner key',
+      keyLede: 'For an appliance that accepts only its own owner key, or whose key has changed. It is tried at the address entered above and replaces the current way of connecting only if it works.',
+      keyNotice: 'The key is stored on your Homey without encryption, and is not shown again after it is saved. Anyone who has it can control this appliance on your network.',
+      keyIdentity: 'Owner identity (UUID)',
+      keyKey: 'Owner key (32 or 64 hexadecimal characters)',
+      keyConnecting: 'Connecting with the key and reading the appliance… this can take two minutes.',
+      keyNeedBoth: 'Enter both the owner identity and the owner key.',
+      keyFormat_identity: 'The owner identity has to be a UUID, for example 12345678-1234-1234-1234-123456789abc.',
+      keyFormat_key: 'The owner key has to be 32 or 64 hexadecimal characters (0-9, a-f).',
+      keyLost: 'The app no longer knows about this attempt. Try again.',
+      keySave: 'Check and save',
+      keyStored: 'owner key stored',
+      fOwnerKey: 'Connects with',
+      keySaved: 'Connected at {0}:{1}. The key has been saved.',
     },
     ko: {
       unknownError: '알 수 없는 오류',
@@ -130,7 +158,7 @@
       fHost: 'IP 주소', fPort: 'DTLS 포트', fSerial: '시리얼', fCert: '인증서',
       certOk: '{0}까지 유효', certNone: '설정되지 않음', certBad: '문제 있음',
       certExpired: '{0}에 만료됨',
-      certNoneMsg: '먼저 설정 → 앱 → 스마트싱스 로컬에서 인증서를 등록하세요. 인증서 없이는 어떤 방법으로도 연결되지 않습니다.',
+      certNoneMsg: '먼저 설정 → 앱 → 스마트싱스 로컬에서 인증서를 등록하세요. 인증서 없이는 연결되지 않습니다. 소유자 키를 쓰는 가전만 예외이며, 아래에 그 키를 입력하면 됩니다.',
       certBadMsg: '저장된 인증서를 사용할 수 없습니다: {0}',
       certExpiredMsg: '인증서를 새로 발급해 설정 → 앱 → 스마트싱스 로컬에 붙여넣으세요. 만료된 인증서는 가전이 거부합니다.',
       actionsTitle: '다시 연결',
@@ -150,6 +178,20 @@
       manualApply: '적용',
       needHost: 'IP 주소를 입력하세요.',
       done: '완료 — 이 창을 닫아도 됩니다.',
+      keyTitle: '소유자 키',
+      keyLede: '기기 고유의 소유자 키만 받는 가전이거나 키가 바뀌었을 때 사용하세요. 위에 입력한 주소로 연결해 보고, 성공했을 때만 지금의 연결 방식을 대체합니다.',
+      keyNotice: '키는 Homey에 암호화되지 않은 채로 저장되며, 저장한 뒤에는 다시 보여 주지 않습니다. 이 키를 가진 사람은 같은 네트워크에서 이 가전을 제어할 수 있습니다.',
+      keyIdentity: '소유자 식별자 (UUID)',
+      keyKey: '소유자 키 (16진수 32자리 또는 64자리)',
+      keyConnecting: '키로 연결해 가전 상태를 읽는 중… 2분 정도 걸릴 수 있습니다.',
+      keyNeedBoth: '소유자 식별자와 소유자 키를 모두 입력하세요.',
+      keyFormat_identity: '소유자 식별자는 UUID 형식이어야 합니다. 예: 12345678-1234-1234-1234-123456789abc',
+      keyFormat_key: '소유자 키는 32자리 또는 64자리 16진수(0-9, a-f)여야 합니다.',
+      keyLost: '앱이 이 연결 시도를 더 이상 알지 못합니다. 다시 시도하세요.',
+      keySave: '확인 후 저장',
+      keyStored: '소유자 키 등록됨',
+      fOwnerKey: '연결 방식',
+      keySaved: '{0}:{1}에 연결했습니다. 키를 저장했습니다.',
     },
   };
 
@@ -219,6 +261,8 @@
     setText('t-manual-lede', t('manualLede'));
     setText('t-manual-label', t('manualLabel'));
     setText('t-manual-apply', t('manualApply'));
+    applyKeyStrings();
+    setText('t-key-save', t('keySave'));
   }
 
   // Same contract as the pairing view: getLanguage() is the UI language and is
@@ -247,6 +291,7 @@
     setText('v-host', state.host || '—');
     setText('v-port', state.port || '—');
     setText('v-serial', state.serial || '—');
+    if (state.owner_key) return renderOwnerKey();
     var cert = state.certificate || {};
     if (!cert.configured) {
       setText('v-cert', t('certNone'));
@@ -261,6 +306,13 @@
       setText('v-cert', t('certOk', cert.expires));
       message('cert-msg', '');
     }
+  }
+
+  // The certificate has no part in reaching an appliance that has its owner key.
+  function renderOwnerKey() {
+    setText('t-f-cert', t('fOwnerKey'));
+    setText('v-cert', t('keyStored'));
+    message('cert-msg', '');
   }
 
   // The driver resolves which device is being repaired from the repair session, so
@@ -284,7 +336,7 @@
     var button = document.getElementById('btn-test');
     button.disabled = true;
     message('action-msg', '', t('testing', STATE.host), true);
-    H.emit('repair_test', payload())
+    H.emit('repair_test', payload()).then(collect)
       .then(function (r) {
         button.disabled = false;
         if (r.ok) return message('action-msg', 'ok', t('testOk', r.host, r.port));
@@ -300,7 +352,7 @@
     var button = document.getElementById('btn-find');
     button.disabled = true;
     message('action-msg', '', t('searching'), true);
-    H.emit('repair_find', payload())
+    H.emit('repair_find', payload()).then(collect)
       .then(function (r) {
         button.disabled = false;
         if (r.ok) {
@@ -322,7 +374,7 @@
     if (!host) return message('manual-msg', 'err', t('needHost'));
     button.disabled = true;
     message('manual-msg', '', t('testing', host), true);
-    H.emit('repair_host', payload({ host: host }))
+    H.emit('repair_host', payload({ host: host })).then(collect)
       .then(function (r) {
         button.disabled = false;
         if (r.ok) {
@@ -335,6 +387,102 @@
       .catch(function (err) {
         button.disabled = false;
         message('manual-msg', 'err', describe(err));
+      });
+  }
+
+  // --- owner key ------------------------------------------------------------
+  //
+  // The same checks as lib/owner_key.py, so a typo is named before anything connects.
+  // The driver checks again. The fields are emptied once the key has been used.
+  function readKeyForm() {
+    var identity = document.getElementById('key-identity').value.trim();
+    var key = document.getElementById('key-key').value.replace(/\s+/g, '');
+    if (!identity || !key) throw new Error(t('keyNeedBoth'));
+    if (!/^[0-9a-f]{8}(-?[0-9a-f]{4}){3}-?[0-9a-f]{12}$/i.test(identity)
+        || /^[0-]+$/.test(identity)) {
+      throw new Error(t('keyFormat_identity'));
+    }
+    if (!/^([0-9a-f]{32}|[0-9a-f]{64})$/i.test(key)) throw new Error(t('keyFormat_key'));
+    return { identity: identity, key: key };
+  }
+
+  function clearKeyForm() {
+    document.getElementById('key-key').value = '';
+    document.getElementById('key-identity').value = '';
+  }
+
+  function applyKeyStrings() {
+    setText('t-key-title', t('keyTitle'));
+    setText('t-key-lede', t('keyLede'));
+    setText('t-key-notice', t('keyNotice'));
+    setText('t-key-identity', t('keyIdentity'));
+    setText('t-key-key', t('keyKey'));
+  }
+
+  var suggested = '';
+
+  // A suggestion belongs to the address it was read from.
+  function dropSuggestion() {
+    var field = document.getElementById('key-identity');
+    if (suggested && field.value === suggested) field.value = '';
+    suggested = '';
+  }
+
+  // The identity an appliance reports about itself, unless one is typed already.
+  function suggestIdentity(host) {
+    H.emit('owner_identity', { host: host })
+      .then(function (r) {
+        var field = document.getElementById('key-identity');
+        if (r && r.identity && !field.value && host === document.getElementById('host').value.trim()) field.value = suggested = r.identity;
+      })
+      .catch(function () { /* only a suggestion */ });
+  }
+
+  // Started, then polled: the attempt outlasts the 30 s Homey.emit allows.
+  function connectWithKey(host) {
+    var form = readKeyForm();
+    return H.emit('owner_key_start',
+      { host: host, identity: form.identity, key: form.key, language: LANG })
+      .then(collect);
+  }
+
+  // The outcome of something the driver runs in the background, or `state` itself when
+  // it was answered directly.
+  function collect(state) {
+    if (!('running' in state)) return state;
+    if (!state.running) {
+      if (state.error) throw new Error(state.error);
+      if (!state.result) throw new Error(t('keyLost'));
+      return state.result;
+    }
+    return new Promise(function (resolve) { setTimeout(resolve, 1200); })
+      .then(function () { return H.emit('owner_key_status', {}); })
+      .then(collect);
+  }
+
+  function saveKey() {
+    var button = document.getElementById('btn-key');
+    var host = document.getElementById('host').value.trim();
+    if (!host) return message('key-msg', 'err', t('needHost'));
+    var attempt;
+    try { attempt = connectWithKey(host); } catch (err) {
+      return message('key-msg', 'err', describe(err));
+    }
+    button.disabled = true;
+    message('key-msg', '', t('keyConnecting'), true);
+    attempt
+      .then(function (r) {
+        button.disabled = false;
+        clearKeyForm();
+        setText('v-host', r.host);
+        setText('v-port', r.port);
+        STATE.host = r.host;
+        renderOwnerKey();
+        message('key-msg', 'ok', t('keySaved', r.host, r.port) + '\n' + t('done'));
+      })
+      .catch(function (err) {
+        button.disabled = false;
+        message('key-msg', 'err', describe(err));
       });
   }
 
@@ -351,6 +499,7 @@
         show('facts-card', true);
         show('actions-card', true);
         show('manual-card', true);
+        show('key-card', true);
         document.getElementById('host').value = state.host || '';
       })
       .catch(function (err) {
@@ -379,6 +528,12 @@
     document.getElementById('btn-test').addEventListener('click', test);
     document.getElementById('btn-find').addEventListener('click', find);
     document.getElementById('btn-host').addEventListener('click', applyHost);
+    document.getElementById('btn-key').addEventListener('click', saveKey);
+    document.getElementById('host').addEventListener('input', dropSuggestion);
+    document.getElementById('key-identity').addEventListener('focus', function () {
+      var host = document.getElementById('host').value.trim();
+      if (host) suggestIdentity(host);
+    });
     bootstrap();
   }
 

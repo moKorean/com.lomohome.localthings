@@ -68,7 +68,7 @@ _UNIT_FIELD_EXACT = (
 # new spelling costs the user far more than hiding one field costs a report. A
 # wificonf resource lists nearby networks with their passphrases in the clear
 # (reference #1117), and a `/rm/pincode/vs/0` holds a remote-management PIN.
-# The owner key this project will one day hold is covered by `psk` and `credential`,
+# An owner key is covered by its own name, `psk` and `credential`,
 # and by `privatedata`, which is where `/oic/sec/cred` puts it.
 _SENSITIVE_SUBSTRINGS = (
     "password",
@@ -78,6 +78,9 @@ _SENSITIVE_SUBSTRINGS = (
     "passkey",
     "pwd",
     "psk",
+    "owner_key",
+    "owner_identity",
+    "owneruuid",
     "privatekey",
     "private_key",
     "credential",

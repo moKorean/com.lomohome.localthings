@@ -12,22 +12,39 @@ import asyncio
 import cbor2
 from smartthings_local.protocol.dtls_session import DtlsCoapSession
 
-from .const import DTLS_LOCAL_PORT_BASES, PROBE_GET_TIMEOUT_S
+from . import per_href
+from .const import DTLS_LOCAL_PORT_BASES, PER_HREF_FULL_EVERY, PROBE_GET_TIMEOUT_S
 from .owner_key import OwnerKey, session_credentials
+from .per_href import BATCH_QUERY, READ_BATCH_QUERY, READ_PER_HREF
 from .probe import local_source_port, peer_holds_stale_session
-from .resources import parse_device0
+from .resources import INFORMATION_HREF, parse_device0
 
 
 class Session:
     """One sustained DTLS-CoAP session to one appliance."""
 
     def __init__(self, host: str, port: int, cert_pem: str, key_pem: str, log=print,
-                 on_notification=None, owner_key: OwnerKey | None = None):
+                 on_notification=None, owner_key: OwnerKey | None = None,
+                 read_mode: str | None = None, ephemeral_port: bool = False):
         self._host = host
         self._port = port
         self._cert_pem = cert_pem
         self._key_pem = key_pem
         self._owner_key = owner_key
+        self._read_mode = read_mode
+        self._ephemeral_port = ephemeral_port
+        # Reading one resource at a time: what has been read, which of it matters to a
+        # capability, and what changed while a round was under way.
+        self._known: dict = {}
+        # Listed by the appliance and not heard from yet.
+        self._missing: set = set()
+        self._round = asyncio.Lock()
+        self._rounds = 0
+        self._touched: set = set()
+        self.interest: set | None = None
+        # Set when another Session has taken this one's place. A read still under way
+        # would otherwise reconnect, and hold the source port the new one needs.
+        self.retired = False
         self._log = log
         self._session = None
         self._lock = asyncio.Lock()
@@ -59,11 +76,14 @@ class Session:
         except Exception:
             return
         if isinstance(rep, dict):
+            self._touched.add(href)
             loop.call_soon_threadsafe(callback, href, rep)
 
     async def _connect_unlocked(self) -> None:
         if self._session is not None:
             return
+        if self.retired:
+            raise ConnectionError("this session has been replaced")
 
         self._loop = asyncio.get_running_loop()
 
@@ -84,9 +104,13 @@ class Session:
         # per remaining port window; every other failure propagates immediately,
         # because retrying a bad certificate or an unreachable host on a new port
         # only turns one clear error into three slow ones.
-        last_attempt = len(DTLS_LOCAL_PORT_BASES) - 1
-        for attempt in range(len(DTLS_LOCAL_PORT_BASES)):
-            local_port = local_source_port(self._host, attempt)
+        #
+        # An appliance found to ignore the fixed port gets whatever the system picks.
+        ports = [None] if self._ephemeral_port else [
+            local_source_port(self._host, attempt)
+            for attempt in range(len(DTLS_LOCAL_PORT_BASES))]
+        last_attempt = len(ports) - 1
+        for attempt, local_port in enumerate(ports):
             try:
                 self._session = await self._run(build, local_port)
                 break
@@ -145,8 +169,92 @@ class Session:
 
     async def read_device0(self) -> dict:
         """Full {href: rep} snapshot. Reconnects once on a dropped session."""
-        payload = await self._get(["device", "0"])
+        if self._read_mode == READ_PER_HREF:
+            return await self._read_per_href()
+        query = BATCH_QUERY if self._read_mode == READ_BATCH_QUERY else ()
+        payload = await self._get(["device", "0"], query)
         return parse_device0(cbor2.loads(payload))
+
+    @property
+    def missing(self) -> frozenset:
+        """Resources the appliance lists and the last snapshot had to leave out."""
+        return frozenset(self._missing)
+
+    async def _read_per_href(self) -> dict:
+        """One round at a time: two would clear each other's record of what changed."""
+        async with self._round:
+            return await self._read_round()
+
+    async def _read_round(self) -> dict:
+        """The same snapshot, one resource at a time.
+
+        The identity resource goes first and has to answer: it is how the device knows
+        it is still talking to its own appliance, and a dead session shows up there
+        instead of as a round of timeouts. The lock is taken per resource, so a command
+        never waits for a whole round. Whatever was written or reported during the round
+        is read again at the end, or an older reading would overwrite it.
+        """
+        if not self._known:
+            async with self._lock:
+                await self._connect_unlocked()
+                try:
+                    self._known, self._missing = await self._run(
+                        per_href.read_every, self._session)
+                except (ConnectionError, TimeoutError):
+                    await self._close_unlocked()
+                    raise
+                if not self._known:
+                    await self._close_unlocked()
+                    raise ConnectionError("too few of the listed resources answered")
+            return dict(self._known)
+
+        first = INFORMATION_HREF if INFORMATION_HREF in self._known else min(self._known)
+        self._known[first] = await self.read_resource(per_href.segments(first))
+        self._rounds += 1
+        wanted = set(self._known)
+        full = self.interest is None or not self._rounds % PER_HREF_FULL_EVERY
+        if not full:
+            wanted &= self.interest
+        self._touched.clear()
+        await self._refresh(sorted(wanted - {first}))
+        await self._refresh(sorted(self._touched & set(self._known)))
+        # Soon after the start, then only now and then: some are listed and never answer.
+        if full or self._rounds <= 3:
+            for href in sorted(self._missing):
+                await self._refresh([href])
+        return dict(self._known)
+
+    async def _refresh(self, hrefs: list[str]) -> None:
+        silent = 0
+        for href in hrefs:
+            async with self._lock:
+                await self._connect_unlocked()
+                try:
+                    rep = await self._run(per_href.read_one, self._session, href)
+                except per_href.ONE_RESOURCE_ONLY as exc:
+                    # Several unanswered in a row is the appliance and not the resource.
+                    silent += isinstance(exc, TimeoutError)
+                    if silent < 3:
+                        continue
+                    await self._close_unlocked()
+                    raise
+                except ConnectionError:
+                    await self._close_unlocked()
+                    raise
+            silent = 0
+            self._missing.discard(href)
+            if rep is not None:
+                self._known[href] = rep
+
+    async def while_closed(self, fn, *args):
+        """Run blocking `fn` with this session closed and kept closed.
+
+        For a probe of the same appliance, which needs the source port this session is
+        pinned to. A poll that comes due meanwhile waits for it.
+        """
+        async with self._lock:
+            await self._close_unlocked()
+            return await self._run(fn, *args)
 
     async def read_resource(self, path_segs: list[str]) -> dict:
         """One resource's own representation, off the batch path.
@@ -160,21 +268,23 @@ class Session:
         decoded = cbor2.loads(payload)
         return decoded if isinstance(decoded, dict) else {"value": decoded}
 
-    async def _get(self, path_segs: list[str]) -> bytes:
+    async def _get(self, path_segs: list[str], query=()) -> bytes:
         async with self._lock:
             await self._connect_unlocked()
             try:
-                return await self._get_unlocked(path_segs)
+                return await self._get_unlocked(path_segs, query)
             except (ConnectionError, TimeoutError) as exc:
                 self._log(f"GET /{'/'.join(path_segs)} failed ({exc}); reconnecting")
                 await self._close_unlocked()
                 await self._connect_unlocked()
-                return await self._get_unlocked(path_segs)
+                return await self._get_unlocked(path_segs, query)
 
-    async def _get_unlocked(self, path_segs: list[str]) -> bytes:
+    async def _get_unlocked(self, path_segs: list[str], query=()) -> bytes:
         session = self._session
 
         def do_get():
+            if query:
+                return session.get(path_segs, query=query, timeout=PROBE_GET_TIMEOUT_S)
             return session.get(path_segs, timeout=PROBE_GET_TIMEOUT_S)
 
         code, payload = await self._run(do_get)
@@ -203,6 +313,7 @@ class Session:
         4.05 to every write it will never accept.
         """
         encoded = cbor2.dumps(body)
+        self._touched.add("/" + "/".join(path_segs))
 
         def post_with(session):
             return session.post(path_segs, encoded, timeout=PROBE_GET_TIMEOUT_S)

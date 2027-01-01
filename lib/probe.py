@@ -4,8 +4,10 @@ import contextlib
 import ipaddress
 import socket
 import zlib
+from uuid import UUID
 
 import cbor2
+from smartthings_local.errors import AuthenticationError, SessionError
 from smartthings_local.protocol.dtls_session import DtlsCoapSession
 
 from .const import (
@@ -20,6 +22,7 @@ from .const import (
     PROBE_PORT_RANGE,
 )
 from .owner_key import OwnerKey, session_credentials
+from .per_href import BATCH_QUERY, READ_BATCH_QUERY, READ_PER_HREF, read_every
 from .resources import parse_device0, read_serial
 
 # Fatal alerts the appliance sends when it is reading our plaintext handshake
@@ -79,6 +82,10 @@ _ERR_HANDSHAKE = "error.probe_handshake_refused"
 _ERR_CERTIFICATE = "error.probe_certificate_refused"
 _ERR_LEGACY_BRIDGE = "error.probe_legacy_bridge"
 _ERR_OWNER_KEY = "error.probe_owner_key_required"
+OWNER_KEY_REQUIRED = _ERR_OWNER_KEY
+_ERR_KEY_REFUSED = "error.owner_key_refused"
+_ERR_KEY_SILENT = "error.owner_key_no_answer"
+_ERR_KEY_UNREADABLE = "error.owner_key_unreadable"
 
 # Failures worth spelling out for an address the user did not ask about.
 NAMED_IN_DISCOVERY = frozenset({_ERR_OWNER_KEY})
@@ -137,6 +144,35 @@ def needs_owner_key(host: str) -> bool:
     reference has seen report the key bit alone refused every certificate, and telling
     its owner to issue a fresh one sends them round in a circle.
     """
+    sct = _read_doxm(host).get("sct")
+    return (isinstance(sct, int) and bool(sct & _SCT_PSK)
+            and not sct & _SCT_CERTIFICATE)
+
+
+def owner_identity(host: str) -> str:
+    """The owner UUID `host` reports, or "". It is the identity its owner key goes with.
+
+    Readable by anyone on the network, so it suggests what to enter and proves nothing.
+    """
+    try:
+        owner = UUID(str(_read_doxm(host).get("devowneruuid")))
+    except ValueError:
+        return ""
+    return str(owner) if owner.int else ""
+
+
+def refuses_owner_key(exc: BaseException) -> bool:
+    """Whether `exc` is an appliance breaking off a handshake over the key offered.
+
+    The library reports an alert as a plain SessionError. Its subclasses are an
+    appliance saying "not now" or an established session ending, and a silent appliance
+    is a timeout.
+    """
+    return type(exc) in (SessionError, AuthenticationError)
+
+
+def _read_doxm(host: str) -> dict:
+    """`/oic/sec/doxm` as anyone on the network can read it, or {}. Blocking."""
     for plaintext_port in PLAINTEXT_PORTS:
         try:
             from smartthings_local.protocol.ocf_discovery import (
@@ -149,12 +185,9 @@ def needs_owner_key(host: str) -> bool:
             body = cbor2.loads(result.payload) if result.successful else None
         except Exception:
             continue
-        if not isinstance(body, dict):
-            continue
-        sct = body.get("sct")
-        return (isinstance(sct, int) and bool(sct & _SCT_PSK)
-                and not sct & _SCT_CERTIFICATE)
-    return False
+        if isinstance(body, dict):
+            return body
+    return {}
 
 
 def legacy_bridge_open(host: str, timeout: float = LIVENESS_PROBE_TIMEOUT_S) -> bool:
@@ -344,6 +377,37 @@ def _read_device_types(session) -> tuple:
     return tuple(str(t) for t in types if str(t) != "oic.wk.d")
 
 
+def _read_with_owner_key(session) -> tuple[dict, str | None]:
+    """(resources, how to read them again) over an open owner-key session.
+
+    `/device/0` first, as everywhere else. If it lists links, it is asked for the batch
+    by name; if that is not answered either, or there is no `/device/0`, each resource
+    is read on its own.
+    """
+    code, payload = session.get(["device", "0"], timeout=PROBE_GET_TIMEOUT_S)
+    resources = parse_device0(cbor2.loads(payload)) if code == 0x45 and payload else {}
+    if resources:
+        return resources, None
+    if code == 0x45 and payload:
+        # Twice: a lost reply would leave this appliance on the slow way for good.
+        for _attempt in range(2):
+            with contextlib.suppress(TimeoutError):
+                session.pace()
+                code, payload = session.get(
+                    ["device", "0"], query=BATCH_QUERY, timeout=PROBE_GET_TIMEOUT_S)
+                if code == 0x45 and payload:
+                    resources = parse_device0(cbor2.loads(payload))
+                break
+        if resources:
+            return resources, READ_BATCH_QUERY
+    elif code not in (0x45, 0x84):
+        raise ConnectionError(f"GET /device/0 returned {code >> 5}.{code & 0x1F:02d}")
+    resources, _missing = read_every(session)
+    if not resources:
+        raise ConnectionError("too few of the listed resources answered")
+    return resources, READ_PER_HREF
+
+
 def _no_port_failure(host: str, fallback_key: str, detail: str) -> ProbeFailure:
     """The failure for a host that offered no DTLS port, named correctly.
 
@@ -371,22 +435,36 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
     The port the appliance names itself goes first. The fixed range is swept after it,
     and only if no session came up on that port: an appliance that completed a
     handshake has been found, and trying eight more ports would not change its answer.
+
+    With an `owner_key` the result also carries `read_mode` and `ephemeral_source_port`,
+    which the device needs to read this appliance again.
     """
 
-    def attempt_once(port: int, source_attempt: int) -> dict:
+    def attempt_once(port: int, source_attempt: int | None) -> dict:
         session = None
         try:
             session = DtlsCoapSession(
                 host,
                 port,
                 **session_credentials(leaf_cert_pem, leaf_key_pem, owner_key),
-                local_port=local_source_port(host, source_attempt),
+                local_port=(None if source_attempt is None
+                            else local_source_port(host, source_attempt)),
             )
             session.connect()
             session.start_reader()
             # Past this line the handshake completed, so a failure from here on is
             # the certificate rather than the connection — see the note above.
             answered.add(port)
+            if owner_key is not None:
+                resources, read_mode = _read_with_owner_key(session)
+                return {
+                    "port": port,
+                    "serial": read_serial(resources, host, port),
+                    "resources": resources,
+                    "device_types": _read_device_types(session),
+                    "read_mode": read_mode,
+                    "ephemeral_source_port": source_attempt is None,
+                }
             code, payload = session.get(["device", "0"], timeout=PROBE_GET_TIMEOUT_S)
             if code != 0x45 or not payload:
                 raise ConnectionError(
@@ -423,6 +501,7 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
             yield MULTICAST_SECURE_PORT
 
     tried = 0
+    refused = False
     for port in candidates():
         tried += 1
         # Confirm the port before paying for a handshake, and only when it is
@@ -449,6 +528,16 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
                 last_error = exc
                 if not peer_holds_stale_session(exc):
                     break
+        if (owner_key is not None and isinstance(last_error, TimeoutError)
+                and port not in answered):
+            # A Family Hub ignores handshakes from the fixed source port and answers
+            # one from any other (reference #679).
+            try:
+                return attempt_once(port, None)
+            except Exception as exc:
+                last_error = exc
+        if owner_key is not None and refuses_owner_key(last_error):
+            refused = True
     if not tried:
         raise _no_port_failure(
             host, _ERR_NO_RESPONSE,
@@ -474,6 +563,11 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
     # saying because the fix is a button in the app settings. Anything else is a
     # connection that never got up, which usually clears by itself.
     key = _ERR_CERTIFICATE if answered else _ERR_HANDSHAKE
+    if owner_key is not None:
+        key = (_ERR_KEY_UNREADABLE if answered
+               else _ERR_KEY_REFUSED if refused
+               else _ERR_KEY_SILENT if isinstance(last_error, TimeoutError)
+               else _ERR_HANDSHAKE)
     raise ProbeFailure(
         key, host=host,
         detail=f"No port on {host} completed a session "
