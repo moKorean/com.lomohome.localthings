@@ -196,11 +196,11 @@ that would mean the same mount failure reaches another setup too.
 
 ## Flow automation
 
-Homey creates Flow cards for **its own built-in capabilities only**. The 119 this app
+Homey creates Flow cards for **its own built-in capabilities only**. The 124 this app
 defines had none, so you could not switch a hood's light from a Flow or raise a
 notification from filter wear.
 
-There are now **194 cards** — 47 actions, 120 conditions, 27 triggers.
+There are now **207 cards** — 49 actions, 125 conditions, 33 triggers.
 
 | Kind | Scope |
 |---|---|
@@ -410,7 +410,7 @@ nothing.
 | **Air conditioner** (`RAC/PRAC/KRAC/CAC/WAC/FAC/CAWW/ARA`) | **Verified on hardware.** Power, target and current temperature, mode, fan, comfort modes, airflow, air purify (not offered on `ARTIK051_PRAC` boards, which report the option and refuse every write), auto clean, the panel display light (on all three encodings boards use for it) and edge lighting with the edge light's brightness and colour temperature (both writable), outdoor temperature, UV, absence power saving, humidity, power, dust, both dust filters with their own wash alarms, sound, Smart Cool Clean state and progress, periodic air sensing with its last grade and what it triggers, an operation state code the appliance reports beside its alarms (52) |
 | **Induction cooktop** (`COOKTOP`) | **Verified on hardware.** Per-burner level, state, residual heat, pan detection and timer, power, child lock, smart control, safety shutoff, active alarm, energy, Bluetooth probe (26). All read-only: this appliance answers 4.05 to every write, measured at the cooktop |
 | **Range hood** (`AHD`) | **Verified on hardware** (AHD-WW-TP1-22). Power, 5-step fan (writable), light on/off and 2-step brightness (writable), auto-ventilation state, filter usage and replacement alarm, air quality and PM10/2.5/1.0, periodic air sensing with its last grade and what it triggers, cumulative energy (18) |
-| **Refrigerator** (`REF`) | **Verified on hardware** (three TP2X_REF_21K Kitchen Fit units — convertible cooling, convertible freezing, fridge-only). Per-compartment current and target temperature (writable), convertible-compartment mode (read-only — the appliance refuses the change remotely, including from Samsung's own app), rapid cool (writable), door, two cumulative energy counters, instantaneous power, self check, firmware, sound settings, **AI Energy Mode** (read-only; of the three units only the fridge-only one reports it), whether a self-opening door may open (writable, unverified; none of these three has one) (10). **Kimchi refrigerators** route here too and now read their compartments: storage mode (writable, unverified), ripening status and remaining time, rack count — per compartment on both the one-door and the three-drawer layouts |
+| **Refrigerator** (`REF`) | **Verified on hardware** (three TP2X_REF_21K Kitchen Fit units — convertible cooling, convertible freezing, fridge-only). Per-compartment current and target temperature (writable), convertible-compartment mode (read-only — the appliance refuses the change remotely, including from Samsung's own app), rapid cool (writable), door, two cumulative energy counters, instantaneous power, self check, firmware, sound settings, a contact per door and a switch per ice maker on units that report them one by one (unverified; none of these three does — see below), **AI Energy Mode** (read-only; of the three units only the fridge-only one reports it), whether a self-opening door may open (writable, unverified; none of these three has one) (10). **Kimchi refrigerators** route here too and now read their compartments: storage mode (writable, unverified), ripening status and remaining time, rack count — per compartment on both the one-door and the three-drawer layouts |
 | Washer (`WW/WD/WF/WV/WA*`) | Unverified. Machine state, **start / pause / stop the cycle**, progress, remaining time, wash temperature, spin, rinse, cumulative water, sound settings, washes until drum clean, **the running cycle by name** (two course tables, 216 wash cycles; a one-body washer-dryer reports both its wash and its dry cycle), **choosing the cycle** (writable, unverified; only on units that list the cycles they accept), **automatic detergent and softener, and how much** (writable, unverified) |
 | Dryer (`DV*`) | Unverified. Machine state, **start / pause / stop the cycle**, progress, remaining time, dry level, drying temperature, wrinkle prevention, sound settings, washes until drum clean, **the running cycle by name** (two course tables, 111 dry cycles), **choosing the cycle** (writable, unverified; only on units that list the cycles they accept) |
 | Dishwasher (`ADW`, `DW*`) | Unverified. Machine state, **start / pause / stop the cycle**, progress, sanitize, heated dry, cumulative water, sound, washes until drum clean, **the running cycle by name** (22 cycles) |
@@ -431,6 +431,17 @@ tests — but **the type has never been seen on the actual appliance.** Where th
 reference's comments left a shape ambiguous, a value may read wrongly. The shared core
 (power, child lock, alarms, energy, operation state) is the same code already working on
 the verified types.
+
+**Refrigerator doors, one by one**: a unit that lists `/door/cooler/0`, `/door/freezer/0` or
+`/door/cvroom/0` gets a contact for each, beside the combined one. Some appliances report
+them wrongly, and the app can only show what they say.
+
+- On some Family Hub models, opening an upper door makes the appliance report every door
+  as open. Trust the freezer and convertible-compartment contacts only while the fridge
+  door is closed.
+- A two-door fridge-freezer with a `TP1X_REF_21K` board gets no freezer contact. What it
+  reports there is not the freezer door: opening only the fridge can read as the freezer
+  open. The combined contact still works, but can be up to five minutes late on this board.
 
 **A user report is not the same as verification**, and the air purifier row says so
 deliberately. "Verified on hardware" means someone here paired the appliance and read
@@ -591,7 +602,7 @@ python3 -m venv .venv
 ## Languages
 
 Korean and English are supported, and **any language not declared falls back to
-English** — app name, description, 119 capabilities, 194 Flow cards, settings labels,
+English** — app name, description, 124 capabilities, 207 Flow cards, settings labels,
 three webviews and device names alike. `tests/test_i18n.py` enforces it, because adding
 a Korean string and forgetting the English one is invisible to whoever wrote it.
 
