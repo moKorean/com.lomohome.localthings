@@ -36,12 +36,8 @@ REFERENCE = HERE.parent / "localthings-reference"
 # docs/BACKLOG.md carries what would change it.
 UNPORTED_TYPES: dict[str, str] = {
     "robot_vacuum": "POWERbot R7040; no unit here, nothing to verify a mapping against",
-    "tv": (
-        "answers only to the owner's pre-shared key, which this app has no way to "
-        "obtain or store yet, and serves no /device/0; see docs/BACKLOG.md"
-    ),
-    "monitor": "same transport and same missing key as tv",
-    "projector": "same transport and same missing key as tv",
+    "monitor": "the same transport as tv, but nobody has asked for one yet",
+    "projector": "the same transport as tv, but nobody has asked for one yet",
     "flexdry": (
         "the second drum of a FlexDry dryer, served as a subdevice; this app has no "
         "subdevice concept, and the main dryer is supported without it"

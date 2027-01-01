@@ -1,0 +1,76 @@
+{
+  "type": "enum",
+  "title": {
+    "en": "Sound mode",
+    "ko": "음향 모드"
+  },
+  "getable": true,
+  "setable": true,
+  "uiComponent": "picker",
+  "values": [
+    {
+      "id": "modeStandard",
+      "title": {
+        "en": "Standard",
+        "ko": "표준"
+      }
+    },
+    {
+      "id": "modeSmart",
+      "title": {
+        "en": "Optimised",
+        "ko": "최적화"
+      }
+    },
+    {
+      "id": "modeAmplify",
+      "title": {
+        "en": "Amplify",
+        "ko": "음성 강조"
+      }
+    },
+    {
+      "id": "modeGame",
+      "title": {
+        "en": "Game",
+        "ko": "게임"
+      }
+    },
+    {
+      "id": "modeExternalStandard",
+      "title": {
+        "en": "Standard (external speaker)",
+        "ko": "표준 (외부 스피커)"
+      }
+    },
+    {
+      "id": "modeExternalAdaptive",
+      "title": {
+        "en": "Adaptive Sound (external speaker)",
+        "ko": "어댑티브 사운드 (외부 스피커)"
+      }
+    },
+    {
+      "id": "modeExternalDTSVirtualX",
+      "title": {
+        "en": "DTS Virtual:X (external speaker)",
+        "ko": "DTS Virtual:X (외부 스피커)"
+      }
+    },
+    {
+      "id": "modeExternalGame",
+      "title": {
+        "en": "Game (external speaker)",
+        "ko": "게임 (외부 스피커)"
+      }
+    },
+    {
+      "id": "modeExternalMusic",
+      "title": {
+        "en": "Music (external speaker)",
+        "ko": "음악 (외부 스피커)"
+      }
+    }
+  ],
+  "icon": "/assets/capabilities/mdi-surround-sound.svg"
+}

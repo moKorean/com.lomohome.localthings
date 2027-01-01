@@ -24,7 +24,6 @@ OIC_RES = ["oic", "res"]
 _CONTENT = 0x45
 
 
-
 class NotReady(Exception):
     """The appliance answered for one resource and had nothing readable to give yet."""
 
@@ -41,7 +40,6 @@ _SKIP = frozenset({
     "/sec/accesspointlist", "/sec/provisioninginfo",
 })
 _SKIP_PREFIXES = ("/oic/sec/", "/device/", "/sec/tv/appdata/")
-
 
 # Listed by a TV and never answered, so each would cost two timeouts (reference
 # `tv.UNREAD_HREFS`). `/sec/tv/remotecontrol` takes remote keys, so that it is listed is

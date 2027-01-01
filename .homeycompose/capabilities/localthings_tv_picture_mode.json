@@ -1,0 +1,83 @@
+{
+  "type": "enum",
+  "title": {
+    "en": "Picture mode",
+    "ko": "화면 모드"
+  },
+  "getable": true,
+  "setable": true,
+  "uiComponent": "picker",
+  "values": [
+    {
+      "id": "modeStandard",
+      "title": {
+        "en": "Standard",
+        "ko": "표준"
+      }
+    },
+    {
+      "id": "modeDynamic",
+      "title": {
+        "en": "Dynamic",
+        "ko": "선명한 화면"
+      }
+    },
+    {
+      "id": "modeNatural",
+      "title": {
+        "en": "Natural",
+        "ko": "자연스러운 화면"
+      }
+    },
+    {
+      "id": "modeMovie",
+      "title": {
+        "en": "Movie",
+        "ko": "영화"
+      }
+    },
+    {
+      "id": "modeFilmmakerMode",
+      "title": {
+        "en": "FILMMAKER MODE",
+        "ko": "FILMMAKER MODE"
+      }
+    },
+    {
+      "id": "modeIntelligent",
+      "title": {
+        "en": "Intelligent",
+        "ko": "AI 최적화면"
+      }
+    },
+    {
+      "id": "modeGame",
+      "title": {
+        "en": "Game",
+        "ko": "게임"
+      }
+    },
+    {
+      "id": "modeGamePCHDR",
+      "title": {
+        "en": "Game (PC, HDR)",
+        "ko": "게임 (PC, HDR)"
+      }
+    },
+    {
+      "id": "modeSDRPlus",
+      "title": {
+        "en": "HDR+",
+        "ko": "HDR+"
+      }
+    },
+    {
+      "id": "modeGen_65552",
+      "title": {
+        "en": "Eco",
+        "ko": "에코"
+      }
+    }
+  ],
+  "icon": "/assets/capabilities/mdi-palette.svg"
+}

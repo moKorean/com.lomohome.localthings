@@ -1,0 +1,112 @@
+{
+  "name": {
+    "en": "Samsung TV",
+    "ko": "삼성 TV"
+  },
+  "class": "tv",
+  "capabilities": [],
+  "platforms": [
+    "local"
+  ],
+  "connectivity": [
+    "lan"
+  ],
+  "images": {
+    "small": "/drivers/tv/assets/images/small.png",
+    "large": "/drivers/tv/assets/images/large.png",
+    "xlarge": "/drivers/tv/assets/images/xlarge.png"
+  },
+  "pair": [
+    {
+      "id": "configure"
+    }
+  ],
+  "repair": [
+    {
+      "id": "reconnect"
+    }
+  ],
+  "settings": [
+    {
+      "type": "group",
+      "label": {
+        "en": "Connection",
+        "ko": "연결"
+      },
+      "children": [
+        {
+          "id": "host",
+          "type": "label",
+          "label": {
+            "en": "IP address",
+            "ko": "IP 주소"
+          },
+          "value": "",
+          "hint": {
+            "en": "If the device gets a new address from your router, open Repair to search for it or enter the address.",
+            "ko": "공유기가 기기에 새 주소를 주면, 수리에서 기기를 검색하거나 주소를 직접 입력하세요."
+          }
+        },
+        {
+          "id": "port",
+          "type": "label",
+          "label": {
+            "en": "DTLS port",
+            "ko": "DTLS 포트"
+          },
+          "value": ""
+        },
+        {
+          "id": "model",
+          "type": "label",
+          "label": {
+            "en": "Model",
+            "ko": "모델"
+          },
+          "value": ""
+        },
+        {
+          "id": "serial",
+          "type": "label",
+          "label": {
+            "en": "Device ID",
+            "ko": "기기 ID"
+          },
+          "value": "",
+          "hint": {
+            "en": "What this device is recognised by. It does not change when the IP address does.",
+            "ko": "앱이 이 기기를 알아보는 값으로, IP가 바뀌어도 변하지 않습니다."
+          }
+        },
+        {
+          "id": "status",
+          "type": "label",
+          "label": {
+            "en": "Connection",
+            "ko": "연결 상태"
+          },
+          "value": "",
+          "hint": {
+            "en": "The app asks the device for its state at this interval. It does not subscribe to changes, because that cuts the SmartThings app off from the device.",
+            "ko": "앱이 아래 간격으로 상태를 물어봅니다. 변경 알림을 구독하면 SmartThings 앱이 이 기기에 연결하지 못하게 되므로 쓰지 않습니다."
+          }
+        },
+        {
+          "id": "poll_interval",
+          "type": "number",
+          "label": {
+            "en": "Poll interval (seconds)",
+            "ko": "폴링 간격 (초)"
+          },
+          "hint": {
+            "en": "How often the state is read. Changes made on the device or its remote show up after at most this long.",
+            "ko": "상태를 읽는 간격입니다. 기기나 리모컨에서 바꾼 것은 늦어도 이 시간 안에 반영됩니다."
+          },
+          "value": 30,
+          "min": 10,
+          "max": 600
+        }
+      ]
+    }
+  ]
+}

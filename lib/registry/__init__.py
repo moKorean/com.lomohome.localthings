@@ -14,13 +14,14 @@ that module's docstring.
 import re
 
 from ..resources import read_identity
-from . import airconditioner, appliances, induction_cooktop, soundbar
+from . import airconditioner, appliances, induction_cooktop, soundbar, tv
 from .base import Registry
 
 _REGISTRY_BY_KEY: dict[str, Registry] = {
     "airconditioner": airconditioner.REGISTRY,
     "induction_cooktop": induction_cooktop.REGISTRY,
     "soundbar": soundbar.REGISTRY,
+    "tv": tv.REGISTRY,
     **{
         registry.name: registry
         for registry in (
@@ -265,9 +266,10 @@ _OIC_TYPE_TO_KEY: dict[str, str] = {
     # whose token is missing could be typed as one and handed a cycle select, a
     # start button and a child lock with no hardware behind them.
     "x.com.st.d.microfiberfilter": "microfiber_filter",
-    # Not an appliance, and paired by a driver of its own. This is the only thing that
-    # names one: it has no board token.
+    # Not appliances, and paired by drivers of their own. This is the only thing that
+    # names them: they have no board token.
     "oic.d.networkaudio": "soundbar",
+    "oic.d.tv": "tv",
 }
 
 

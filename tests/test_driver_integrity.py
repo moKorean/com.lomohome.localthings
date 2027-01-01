@@ -23,6 +23,8 @@ VIEWS = (
     "drivers/appliance/repair/reconnect.html",
     "drivers/soundbar/pair/configure.html",
     "drivers/soundbar/repair/reconnect.html",
+    "drivers/tv/pair/configure.html",
+    "drivers/tv/repair/reconnect.html",
 )
 # The driver and device implementations live in lib/appliance/ so a per-type driver
 # can subclass them; drivers/appliance/*.py are thin shims that export a subclass.
@@ -36,6 +38,9 @@ MODULES = (
     "lib/av/device.py",
     "drivers/soundbar/driver.py",
     "drivers/soundbar/device.py",
+    "lib/av/tv.py",
+    "drivers/tv/driver.py",
+    "drivers/tv/device.py",
     "app.py",
     "api.py",
 )
@@ -43,6 +48,8 @@ MODULES = (
 INHERITS = {
     "lib/av/driver.py": ("lib/appliance/driver.py",),
     "lib/av/device.py": ("lib/appliance/device.py",),
+    "lib/av/tv.py": ("lib/appliance/driver.py", "lib/appliance/device.py",
+                     "lib/av/driver.py", "lib/av/device.py"),
 }
 APP_ROOT = Path(__file__).parent.parent
 

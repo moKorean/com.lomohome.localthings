@@ -77,6 +77,9 @@ EVENT_LIKE = {
     "localthings_cvroom_door_open",
     "localthings_soundbar_input",
     "localthings_soundbar_sound_mode",
+    "localthings_tv_input",
+    "localthings_tv_channel",
+    "localthings_tv_app",
 }
 
 # Already covered by hand-written triggers; adding a generic one would fire twice
@@ -97,6 +100,9 @@ LISTED_BY_THE_DEVICE = {
     "localthings_soundbar_input",
     "localthings_soundbar_sound_mode",
     "localthings_soundbar_rear_position",
+    "localthings_tv_input",
+    "localthings_tv_sound_mode",
+    "localthings_tv_picture_mode",
 }
 
 BOOL_STATES = [

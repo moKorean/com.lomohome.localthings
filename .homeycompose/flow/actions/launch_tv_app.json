@@ -1,0 +1,29 @@
+{
+  "title": {
+    "en": "Open an app",
+    "ko": "앱 열기"
+  },
+  "titleFormatted": {
+    "en": "Open [[app]]",
+    "ko": "[[app]] 열기"
+  },
+  "hint": {
+    "en": "The list holds the TV's own screens and the apps this TV has been seen running. For any other app, type its name or its id and pick that.",
+    "ko": "목록에는 TV 기본 화면과, 이 TV에서 실행된 적이 있는 앱이 나옵니다. 다른 앱은 이름이나 ID를 입력한 뒤 그 항목을 고르세요."
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=tv&capabilities=localthings_tv_app"
+    },
+    {
+      "name": "app",
+      "type": "autocomplete",
+      "placeholder": {
+        "en": "App",
+        "ko": "앱"
+      }
+    }
+  ]
+}

@@ -37,7 +37,14 @@
     "other_driver": "이 기기의 종류는 {kind}입니다. 뒤로 가서 “{driver}” 항목으로 추가하세요.",
     "av_owner_key_only": "이 기기는 기기 고유의 소유자 키만 받습니다. 키를 입력해 연결하세요.",
     "av_not_now": "지금은 {capability} 항목을 쓸 수 없습니다. 입력이나 음향 모드, 연결된 기기에 따라 달라질 수 있습니다.",
-    "av_not_kept": "기기가 {capability} = {value} 요청을 받았지만 바뀌지 않았습니다."
+    "av_not_kept": "기기가 {capability} = {value} 요청을 받았지만 바뀌지 않았습니다.",
+    "tv_standby": "TV가 대기 상태입니다. TV를 켠 뒤 다시 시도하세요.",
+    "tv_off": "TV가 꺼져 있습니다.",
+    "tv_no_mac": "TV의 네트워크 주소(MAC)를 아직 몰라 TV를 켤 수 없습니다. TV가 켜져 있을 때 앱이 상태를 읽으면 알게 됩니다.",
+    "tv_not_on_yet": "TV에 켜기를 요청했지만 아직 응답이 없습니다. 계속 꺼져 있으면 TV의 네트워크 설정에서 모바일 기기로 TV를 켜는 기능(Power On with Mobile)을 켜 주세요.",
+    "tv_service_offline": "TV가 응답하지만 TV의 SmartThings 서비스가 꺼져 있습니다. SmartThings 앱에서 TV가 연결되어 있는지 확인하세요.",
+    "tv_channel_number": "“{value}”은(는) 채널 번호가 아닙니다. 7, 11-1, 11.1처럼 입력하세요.",
+    "tv_app_name": "앱 이름이나 ID를 입력하세요."
   },
   "timeline": {
     "localthings_ac_mode": "**{name}**: 운전 모드 {previous} → {value}",

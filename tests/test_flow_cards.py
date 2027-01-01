@@ -88,7 +88,8 @@ def test_no_card_points_at_a_capability_that_does_not_exist(capabilities):
 
 
 def _driver_of(name: str) -> str:
-    return "soundbar" if "soundbar_" in name else "appliance"
+    return next((driver for driver in ("soundbar", "tv")
+                 if f"{driver}_" in name), "appliance")
 
 
 def test_every_card_is_scoped_to_its_driver(capabilities):

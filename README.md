@@ -15,9 +15,9 @@ there is no cloud round-trip.
 > in certification for a while before it is served. Four air conditioners, an
 > induction cooktop, a range hood and three refrigerators are discovered, paired
 > and controlled on real hardware, with state arriving by CoAP OBSERVE (polling
-> continues as a five-minute safety sweep). All 119 custom capabilities are usable
-> in Flows. The remaining fifteen appliance types are routed and mapped but not
-> verified against hardware. Design notes
+> continues as a five-minute safety sweep). All 140 custom capabilities are usable
+> in Flows. The remaining fifteen appliance types, soundbars and TVs are routed and
+> mapped but not verified against hardware. Design notes
 > and measurements are in [`docs/PORTING.md`](docs/PORTING.md); unmapped resources and
 > recorded decisions are in [`docs/BACKLOG.md`](docs/BACKLOG.md).
 
@@ -63,12 +63,36 @@ nmap -Pn -sU -p 5683,49152-49160 "$APPLIANCE_IP"
 `5683` alone is a good sign. Some appliances keep their secure port outside that range, and
 the app asks for it there.
 
-Televisions, soundbars, Family Hub refrigerators and some LCD ovens and washer-dryers
+Family Hub refrigerators and some LCD ovens and washer-dryers
 take a **per-appliance owner key** instead of a certificate. If you already have the key
 for a refrigerator, oven or laundry appliance, enter it while pairing (**Use an owner
 key**) or in **Repair**; no certificate is needed for it. Homey keeps the key without
 encryption. The app does not explain how to get one. None of this has been tried on
-hardware here yet. Televisions and soundbars are not supported even with a key.
+hardware here yet.
+
+### Soundbars and TVs
+
+**Nobody has confirmed either on a real device yet.** Both were built from the reference's
+code and its dumps of other people's sets. They take nothing but the owner key, so without
+one they cannot be added, and this app cannot get one for you.
+
+Add them with the **Samsung Soundbar** and **Samsung TV** entries, not with Samsung
+Appliance. Type the address and the key.
+
+| | Soundbar | TV |
+|---|---|---|
+| Controls | Power, volume, mute, input, sound mode, playback, and the sound settings the bar reports (woofer, bass, treble, night mode, voice, SpaceFit, rear speaker position) | Power, volume, mute, input, sound and picture mode, channel up and down, and Flow cards to change to a channel number or open an app |
+| Shows | The track that is playing | The TV's own channel and the app in front |
+| Off | The bar answers and says so. No answer means that it is disconnected | No answer, twice in a row, or the answer "off" |
+| Switching on | The same switch | Wake-on-LAN. The TV needs "Power On with Mobile", and has to have been read once while on |
+| State | Read every 30 seconds. Changes are not pushed, because subscribing cuts the SmartThings app off from these devices | the same |
+
+- A turn-on succeeds only once the TV says that it is on, and is an error otherwise. A TV
+  that stops answering and that the app cannot wake is shown as unavailable, not as off.
+- A TV switched off is not searched for at a new address. If your router gave it one, open
+  **Repair**.
+- Dumps exist for TVs from 2018 to 2024 and for bars from 2021 to 2026. A model in between
+  is likely to work and not certain to.
 
 The app's **Add device → Search** does the same thing across your whole network, and
 identifies what answers, so you do not need to know any addresses.
@@ -196,11 +220,11 @@ that would mean the same mount failure reaches another setup too.
 
 ## Flow automation
 
-Homey creates Flow cards for **its own built-in capabilities only**. The 125 this app
+Homey creates Flow cards for **its own built-in capabilities only**. The 140 this app
 defines had none, so you could not switch a hood's light from a Flow or raise a
 notification from filter wear.
 
-There are now **207 cards** — 49 actions, 125 conditions, 33 triggers.
+There are now **242 cards** — 64 actions, 140 conditions, 38 triggers.
 
 | Kind | Scope |
 |---|---|
@@ -376,6 +400,8 @@ lib/
   appliance/                  Driver and device implementation, separated so a per-type driver could subclass it
     driver.py                 Discovery, pairing, Flow card listeners
     device.py                 Session upkeep, poll loop, writes, capability reconciliation
+  av/                         Soundbars and TVs, on top of appliance/. tv.py has being off and turning on
+drivers/soundbar/, drivers/tv/  Shims for lib/av, with copies of the views below (scripts/sync_views.py)
 drivers/appliance/
   driver.py                   15-line shim subclassing lib/appliance/driver.py
   device.py                   15-line shim subclassing lib/appliance/device.py
@@ -401,7 +427,8 @@ The transport layer is not reimplemented here; it is delegated to
 `app.json`'s `pythonPackages` and installed by the Homey CLI into per-architecture
 virtualenvs with `uv` at build time.
 
-**There is one driver, not one per appliance type.** The type is determined at runtime
+**There is one driver for every appliance, not one per type.** Soundbars and TVs have their
+own, because Homey sorts them and their controls apart. The type is determined at runtime
 from the resource surface, so at pairing time there is nothing to base a driver choice
 on. Instead each device is created with only the capabilities `Registry.capabilities()`
 computed for it, so a unit gets exactly what it reported.
@@ -462,6 +489,9 @@ it paired and showed something, which is a genuinely useful signal but cannot te
 correct reading from a plausible wrong one — that is the failure this project has
 already shipped once, on a range hood whose every field was guessed wrong while the
 tests passed. What would promote the row is the reporter's `/device/0` dump.
+
+**Soundbar** and **TV**: unverified, from dumps only. See
+[Soundbars and TVs](#soundbars-and-tvs).
 
 **No appliance type exposes heat control.** The reference states the principle for
 cooktops — an automation must never start heating remotely — and this port applies it to

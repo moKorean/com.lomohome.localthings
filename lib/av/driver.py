@@ -25,9 +25,9 @@ class AvDriver(ApplianceDriver):
             ):
                 self._offer(getter, card_id, self._choices_of(capability))
 
-    def _offer(self, getter, card_id: str, listener) -> None:
+    def _offer(self, getter, card_id: str, listener, argument: str = "value") -> None:
         try:
-            getter(card_id).register_argument_autocomplete_listener("value", listener)
+            getter(card_id).register_argument_autocomplete_listener(argument, listener)
         except Exception as exc:
             self.log(f"offering the values of {card_id} failed: {exc}")
 
@@ -49,11 +49,14 @@ class AvDriver(ApplianceDriver):
         for capability in self._custom_capabilities():
             stem = capability[len("localthings_"):]
             yield ("condition", f"{stem}_is", self._chosen(self._condition_for(capability)))
-            yield ("action", f"set_{stem}", self._chosen(self._action_for(capability)))
+            if self._declared()[capability].get("setable"):
+                yield ("action", f"set_{stem}", self._chosen(self._action_for(capability)))
+
+    def _declared(self) -> dict:
+        return (self.homey.manifest or {}).get("capabilities") or {}
 
     def _custom_capabilities(self) -> list:
-        declared = (self.homey.manifest or {}).get("capabilities") or {}
-        return [c for c in declared if c.startswith(self.PREFIX)]
+        return [c for c in self._declared() if c.startswith(self.PREFIX)]
 
     @staticmethod
     def _chosen(listener):

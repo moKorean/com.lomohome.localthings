@@ -1,0 +1,29 @@
+{
+  "title": {
+    "en": "Change to a channel",
+    "ko": "채널 변경"
+  },
+  "titleFormatted": {
+    "en": "Change to channel [[channel]]",
+    "ko": "[[channel]]번 채널로 변경"
+  },
+  "hint": {
+    "en": "The channel number of the TV's own tuner, such as 7, 11-1 or 11.1. Channels of a set-top box cannot be chosen this way.",
+    "ko": "TV 자체 튜너의 채널 번호입니다. 예: 7, 11-1, 11.1. 셋톱박스 채널은 이 카드로 바꿀 수 없습니다."
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=tv&capabilities=localthings_tv_channel"
+    },
+    {
+      "name": "channel",
+      "type": "text",
+      "placeholder": {
+        "en": "11-1",
+        "ko": "11-1"
+      }
+    }
+  ]
+}

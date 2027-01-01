@@ -1,0 +1,12 @@
+{
+  "type": "string",
+  "title": {
+    "en": "App",
+    "ko": "앱"
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "insights": false,
+  "icon": "/assets/capabilities/mdi-apps.svg"
+}

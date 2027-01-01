@@ -24,6 +24,7 @@ SYSTEM_CAPABILITIES = {
     "measure_power", "meter_power", "measure_pm25", "measure_battery",
     "measure_co2", "alarm_contact", "volume_set", "volume_mute", "speaker_playing",
     "speaker_prev", "speaker_next", "speaker_track", "speaker_artist",
+    "channel_up", "channel_down",
 }
 
 
@@ -187,7 +188,7 @@ def test_every_device_class_is_one_homey_accepts():
     # Confirmed in use by published Homey apps; `other` is the documented fallback
     # for a device Homey has no specific class for.
     accepted = {"other", "fan", "thermostat", "heater", "socket", "sensor", "light",
-                "speaker"}
+                "speaker", "tv"}
     for name, reg in registry._REGISTRY_BY_KEY.items():
         assert reg.device_class in accepted, (
             f"{name} declares class {reg.device_class!r}, which is not a known "

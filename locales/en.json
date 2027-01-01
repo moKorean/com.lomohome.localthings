@@ -37,7 +37,14 @@
     "other_driver": "This is a {kind}. Go back and add it as “{driver}” instead.",
     "av_owner_key_only": "This device takes nothing but its own owner key. Enter the key to connect.",
     "av_not_now": "{capability} is not available right now. It can depend on the input, the sound mode or what is connected.",
-    "av_not_kept": "The device accepted {capability} = {value} and then did not change."
+    "av_not_kept": "The device accepted {capability} = {value} and then did not change.",
+    "tv_standby": "The TV is in standby. Turn it on and try again.",
+    "tv_off": "The TV is off.",
+    "tv_no_mac": "This app cannot turn the TV on yet, because it does not know the TV's network address (MAC). It learns that the next time it reads the TV while it is on.",
+    "tv_not_on_yet": "The TV was asked to turn on and has not answered yet. If it stays off, turn on “Power On with Mobile” in the TV's network settings.",
+    "tv_service_offline": "The TV answers, but its SmartThings service is off. Check in the SmartThings app whether the TV is connected.",
+    "tv_channel_number": "“{value}” is not a channel number. Enter it like 7, 11-1 or 11.1.",
+    "tv_app_name": "Enter the name or the id of an app."
   },
   "timeline": {
     "localthings_ac_mode": "**{name}**: mode {previous} → {value}",

@@ -18,7 +18,7 @@ from lib.const import (
     SETTING_UI_LANGUAGE,
 )
 
-DRIVERS = ("appliance", "soundbar")
+DRIVERS = ("appliance", "soundbar", "tv")
 
 
 async def _run(fn, *args):

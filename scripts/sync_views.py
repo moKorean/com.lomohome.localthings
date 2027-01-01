@@ -13,7 +13,7 @@ from pathlib import Path
 
 DRIVERS = Path(__file__).resolve().parent.parent / "drivers"
 VIEWS = ("pair/configure.html", "repair/reconnect.html")
-COPIES = ("soundbar",)
+COPIES = ("soundbar", "tv")
 
 
 def main() -> int:

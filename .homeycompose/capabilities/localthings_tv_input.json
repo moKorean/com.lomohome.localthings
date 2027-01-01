@@ -1,0 +1,55 @@
+{
+  "type": "enum",
+  "title": {
+    "en": "Input",
+    "ko": "입력"
+  },
+  "getable": true,
+  "setable": true,
+  "uiComponent": "picker",
+  "values": [
+    {
+      "id": "dtv",
+      "title": {
+        "en": "TV",
+        "ko": "TV"
+      }
+    },
+    {
+      "id": "HDMI1",
+      "title": {
+        "en": "HDMI 1",
+        "ko": "HDMI 1"
+      }
+    },
+    {
+      "id": "HDMI2",
+      "title": {
+        "en": "HDMI 2",
+        "ko": "HDMI 2"
+      }
+    },
+    {
+      "id": "HDMI3",
+      "title": {
+        "en": "HDMI 3",
+        "ko": "HDMI 3"
+      }
+    },
+    {
+      "id": "HDMI4",
+      "title": {
+        "en": "HDMI 4",
+        "ko": "HDMI 4"
+      }
+    },
+    {
+      "id": "none",
+      "title": {
+        "en": "Not reported",
+        "ko": "알 수 없음"
+      }
+    }
+  ],
+  "icon": "/assets/capabilities/mdi-import.svg"
+}
