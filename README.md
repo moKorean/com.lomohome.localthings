@@ -41,7 +41,8 @@ Samsung appliances running Tizen RT 3.x / DAWIT 3.0+ firmware — roughly 2022 a
 refrigerators** — the four types verified on real hardware. The code routes all nineteen
 types the reference covers (see [Support status](#support-status)), but the other
 fifteen are deliberately left out of the app description and tags because they could not be
-tested. They may well work; please try one and report what you find.
+tested. They may well work; please try one and report what you find. Soundbars and TVs are
+named in both, as a trial, because they are added from entries of their own.
 
 If you add an unsupported appliance by IP, the app builds a **support report** from that
 appliance's own `/device/0` dump. Per-unit identifiers — serial number, MAC addresses,
@@ -456,7 +457,7 @@ nothing.
 
 | Appliance | Status |
 |---|---|
-| **Air conditioner** (`RAC/PRAC/KRAC/CAC/WAC/FAC/CAWW/ARA`) | **Verified on hardware.** Power, target and current temperature, mode, fan, comfort modes, airflow, air purify (not offered on `ARTIK051_PRAC` boards, which report the option and refuse every write), auto clean, the panel display light (on all three encodings boards use for it) and edge lighting with the edge light's brightness and colour temperature (both writable), outdoor temperature, UV, absence power saving, humidity, power, dust, both dust filters with their own wash alarms, sound, Smart Cool Clean state and progress, periodic air sensing with its last grade and what it triggers, an operation state code the appliance reports beside its alarms (52) |
+| **Air conditioner** (`RAC/PRAC/KRAC/CAC/WAC/FAC/CAWW/ARA`) | **Verified on hardware.** Power, target and current temperature, mode, fan (High and Turbo apart where the unit has both), comfort modes, airflow, air purify (not offered on `ARTIK051_PRAC` boards, which report the option and refuse every write), auto clean, the panel display light (on all three encodings boards use for it) and edge lighting with the edge light's brightness and colour temperature (both writable), outdoor temperature, UV, absence power saving, humidity, power, dust, both dust filters with their own wash alarms, sound, Smart Cool Clean state and progress, periodic air sensing with its last grade and what it triggers, an operation state code the appliance reports beside its alarms (52) |
 | **Induction cooktop** (`COOKTOP`) | **Verified on hardware.** Per-burner level, state, residual heat, pan detection and timer, power, child lock, smart control, safety shutoff, active alarm, energy, Bluetooth probe (26). All read-only: this appliance answers 4.05 to every write, measured at the cooktop |
 | **Range hood** (`AHD`) | **Verified on hardware** (AHD-WW-TP1-22). Power, 5-step fan (writable), light on/off and 2-step brightness (writable), auto-ventilation state, filter usage and replacement alarm, air quality and PM10/2.5/1.0, periodic air sensing with its last grade and what it triggers, cumulative energy (18) |
 | **Refrigerator** (`REF`) | **Verified on hardware** (three TP2X_REF_21K Kitchen Fit units — convertible cooling, convertible freezing, fridge-only). Per-compartment current and target temperature (writable), convertible-compartment mode (read-only — the appliance refuses the change remotely, including from Samsung's own app), rapid cool (writable), door, two cumulative energy counters, instantaneous power, self check, firmware, sound settings, a contact per door and a switch per ice maker on units that report them one by one (unverified; none of these three does — see below), **AI Energy Mode** (read-only; of the three units only the fridge-only one reports it), whether a self-opening door may open (writable, unverified; none of these three has one) (10). **Kimchi refrigerators** route here too and now read their compartments: storage mode (writable, unverified), ripening status and remaining time, rack count — per compartment on both the one-door and the three-drawer layouts |
@@ -677,6 +678,11 @@ permits reuse but requires the copyright and permission notices to travel with t
 so both licences are reproduced in full in [`NOTICE`](NOTICE), which also records which
 part of this app derives from which project. The same credit is in the app manifest's
 `copyright` and `contributors` (App Store guideline 2.1).
+
+People whose pull requests are part of this app are listed in `contributors` too:
+[nepse1](https://github.com/nepse1) fixed the late door updates on some two-door refrigerators
+(PR #10), and [jeppeorluff](https://github.com/jeppeorluff) made the remaining-time tile
+for washers and dryers (PR #5).
 
 `assets/capabilities/mdi-*.svg` are taken unmodified from
 [Material Design Icons](https://pictogrammers.com/library/mdi/) (Pictogrammers Free

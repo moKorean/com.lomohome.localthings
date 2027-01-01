@@ -1,6 +1,6 @@
 {
   "id": "com.lomohome.localthings",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "compatibility": ">=13.0.0",
   "sdk": 3,
   "runtime": "python",
@@ -34,6 +34,8 @@
       "cooktop",
       "range hood",
       "refrigerator",
+      "soundbar",
+      "TV",
       "CoAP",
       "DTLS"
     ],
@@ -49,7 +51,9 @@
       "후드",
       "냉장고",
       "변온고",
-      "비스포크"
+      "비스포크",
+      "사운드바",
+      "TV"
     ]
   },
   "permissions": [],
@@ -115,6 +119,12 @@
       },
       {
         "name": "Jack Nagy"
+      },
+      {
+        "name": "nepse1"
+      },
+      {
+        "name": "jeppeorluff"
       }
     ]
   },
