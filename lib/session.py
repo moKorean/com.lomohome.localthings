@@ -53,6 +53,9 @@ class Session:
         self._on_notification = on_notification
         self._loop = None
         self._subscribed: set = set()
+        # Registered on a session that is gone, and not yet on the one that replaced it.
+        self._to_resubscribe: set = set()
+        self._resubscribing = None
 
     @property
     def connected(self) -> bool:
@@ -126,11 +129,22 @@ class Session:
         self._log(f"DTLS session established to {self._host}:{self._port}")
 
         # A fresh session carries no observations, so anything previously
-        # subscribed must be re-registered or it goes silently stale.
-        if self._subscribed:
-            paths = sorted(self._subscribed)
-            self._subscribed.clear()
-            for path in paths:
+        # subscribed must be re-registered or it goes silently stale. Not before
+        # returning: the library sends five requests a second, so the 29 of an air
+        # conditioner held back the command that had found the session dead for 6 s.
+        self._to_resubscribe |= self._subscribed
+        self._subscribed.clear()
+        if self._to_resubscribe:
+            self._resubscribing = asyncio.create_task(self._resubscribe(self._session))
+
+    async def _resubscribe(self, session) -> None:
+        """Register everything again on `session`, letting other requests in between."""
+        for path in sorted(self._to_resubscribe):
+            async with self._lock:
+                if self._session is not session:
+                    return  # the next connection registers what is left
+                if path not in self._to_resubscribe:
+                    continue
                 try:
                     await self._subscribe_unlocked(list(path))
                 except Exception as exc:
@@ -162,10 +176,11 @@ class Session:
         session = self._session
         await self._run(lambda: session.subscribe(list(path_segs)))
         self._subscribed.add(tuple(path_segs))
+        self._to_resubscribe.discard(tuple(path_segs))
 
     @property
     def subscription_count(self) -> int:
-        return len(self._subscribed)
+        return len(self._subscribed | self._to_resubscribe)
 
     async def read_device0(self) -> dict:
         """Full {href: rep} snapshot. Reconnects once on a dropped session."""
@@ -256,15 +271,28 @@ class Session:
             await self._close_unlocked()
             return await self._run(fn, *args)
 
-    async def read_resource(self, path_segs: list[str]) -> dict:
+    async def read_resource(self, path_segs: list[str],
+                            first_wait: float | None = None) -> dict:
         """One resource's own representation, off the batch path.
 
         `/device/0` is a Collection and does not carry everything the appliance
         hosts — `/oic/d`, the one place OCF standardises "what am I", is absent
         from every batch response. Answering whether real hardware populates it
         needs a direct GET, so this is the read-only counterpart to `write`.
+
+        With `first_wait` it is asked once, for that long. A session that does not
+        answer is closed, so the write this reading was for starts on a new one.
         """
-        payload = await self._get(list(path_segs))
+        if first_wait is None:
+            payload = await self._get(list(path_segs))
+        else:
+            async with self._lock:
+                await self._connect_unlocked()
+                try:
+                    payload = await self._get_unlocked(path_segs, timeout=first_wait)
+                except (ConnectionError, TimeoutError):
+                    await self._close_unlocked()
+                    raise
         decoded = cbor2.loads(payload)
         return decoded if isinstance(decoded, dict) else {"value": decoded}
 
@@ -279,13 +307,14 @@ class Session:
                 await self._connect_unlocked()
                 return await self._get_unlocked(path_segs, query)
 
-    async def _get_unlocked(self, path_segs: list[str], query=()) -> bytes:
+    async def _get_unlocked(self, path_segs: list[str], query=(),
+                            timeout=PROBE_GET_TIMEOUT_S) -> bytes:
         session = self._session
 
         def do_get():
             if query:
-                return session.get(path_segs, query=query, timeout=PROBE_GET_TIMEOUT_S)
-            return session.get(path_segs, timeout=PROBE_GET_TIMEOUT_S)
+                return session.get(path_segs, query=query, timeout=timeout)
+            return session.get(path_segs, timeout=timeout)
 
         code, payload = await self._run(do_get)
         if code != 0x45 or not payload:
@@ -294,7 +323,8 @@ class Session:
             )
         return payload
 
-    async def write(self, path_segs: list[str], body: dict) -> dict:
+    async def write(self, path_segs: list[str], body: dict,
+                    first_wait: float = PROBE_GET_TIMEOUT_S) -> dict:
         """POST a resource update and return the device's parsed response.
 
         The device echoes the new value plus a `controlResponse.result` flag; a
@@ -311,23 +341,26 @@ class Session:
         the appliance answering on a live session, and re-sending it just asks a
         second time for something already refused — the induction cooktop answers
         4.05 to every write it will never accept.
+
+        `first_wait` is how long the session at hand gets before it is taken for dead.
         """
         encoded = cbor2.dumps(body)
         self._touched.add("/" + "/".join(path_segs))
 
-        def post_with(session):
-            return session.post(path_segs, encoded, timeout=PROBE_GET_TIMEOUT_S)
+        def post_with(session, timeout):
+            return session.post(path_segs, encoded, timeout=timeout)
 
         async with self._lock:
             await self._connect_unlocked()
             session = self._session
             try:
-                code, payload = await self._run(post_with, session)
+                code, payload = await self._run(post_with, session, first_wait)
             except (ConnectionError, TimeoutError) as exc:
                 self._log(f"POST /{'/'.join(path_segs)} failed ({exc}); reconnecting")
                 await self._close_unlocked()
                 await self._connect_unlocked()
-                code, payload = await self._run(post_with, self._session)
+                code, payload = await self._run(
+                    post_with, self._session, PROBE_GET_TIMEOUT_S)
 
         if code not in (0x44, 0x45):  # 2.04 Changed / 2.05 Content
             raise ConnectionError(

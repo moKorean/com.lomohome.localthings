@@ -195,6 +195,12 @@ OBSERVE_REFRESH_S = 6 * 3600.0
 # settles slowly doesn't revert the value just set.
 WRITE_SETTLE_S = 4.0
 
+# How long a write that cannot wait gives a session before taking it for dead. Measured
+# 2027-01-01: an air conditioner that had just switched itself on left an off unanswered,
+# and the 10 s allowed for a whole /device/0 were most of what the user then waited. It
+# acknowledges a write in under a second otherwise.
+URGENT_WAIT_S = 3.0
+
 # For the writes that are read back before being believed: how long to wait before
 # each look, and how many looks.
 CONFIRM_WAIT_S = 3.0

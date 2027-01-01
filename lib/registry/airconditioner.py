@@ -696,7 +696,7 @@ REGISTRY = Registry(
     device_class="thermostat",
     titles={"en": "Samsung Air Conditioner", "ko": "삼성 에어컨"},
     specs=(
-        Spec("onoff", HREF_POWER, _read_power, _write_power),
+        Spec("onoff", HREF_POWER, _read_power, _write_power, urgent=True),
         Spec("target_temperature", HREF_TEMPS, _read_target_temp, _write_target_temp,
              options=_setpoint_options),
         Spec("measure_temperature", HREF_TEMPS, _read_current_temp),

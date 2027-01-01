@@ -38,6 +38,7 @@ from lib.const import (
     STORE_READ_MODE,
     STORE_SERIAL,
     UNAVAILABLE_AFTER_FAILURES,
+    URGENT_WAIT_S,
     WRITE_SETTLE_S,
 )
 from lib.owner_key import OwnerKey
@@ -714,11 +715,11 @@ answers none is a different case, and the living-room air conditioner here
 
     def known_cause(self, exc: Exception) -> str | None:
         """What to tell the user when `exc` says more than that nothing answered."""
-        if probe.refused_handshake(exc):
-            return i18n.translate("error.handshake_refused", self._language)
         if self._owner_key is not None and probe.refuses_owner_key(exc):
             return i18n.translate("error.owner_key_refused", self._language,
                                   host=str(self._host))
+        if probe.refused_handshake(exc):
+            return i18n.translate("error.handshake_refused", self._language)
         return None
 
     def _identity_is_verifiable(self) -> bool:
@@ -1517,9 +1518,11 @@ answers none is a different case, and the living-room air conditioner here
         # reading from before the change would be believed.
         moving, pushed = spec.href in self._rereads, self._last_notify_at
         repeat = self._held(spec, value, rep, body) is not None
+        hurry = {"first_wait": URGENT_WAIT_S} if spec.urgent else {}
         if spec.confirm or repeat:
             try:
-                rep = await self._session.read_resource(spec.href.strip("/").split("/"))
+                rep = await self._session.read_resource(
+                    spec.href.strip("/").split("/"), **hurry)
                 if rep:
                     self._resources[spec.href] = rep
             except Exception as exc:
@@ -1541,10 +1544,11 @@ answers none is a different case, and the living-room air conditioner here
         # the device is still reporting the old value.
         self._settling["/" + "/".join(path_segs)] = time.monotonic() + WRITE_SETTLE_S
         self.log(f"write {capability}={value!r} -> /{'/'.join(path_segs)} {body}")
-        response = await self._session.write(path_segs, body)
+        response = await self._session.write(path_segs, body, **hurry)
         if not Session.write_accepted(response):
             self.log(f"write {capability} refused, device said: {response}")
-            if repeat and await self._holds_after_all(spec, value, body):
+            # An urgent write may have gone out twice, with the first one answered late.
+            if (repeat or spec.urgent) and await self._holds_after_all(spec, value, body):
                 return
             raise RuntimeError(i18n.translate(
                 "error.write_rejected", self._language,

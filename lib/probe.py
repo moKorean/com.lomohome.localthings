@@ -44,10 +44,23 @@ _STALE_PEER_ALERTS = (
     "illegal parameter",   # alert 47
     "handshake failure",   # alert 40
 )
+# The cause the library gives a handshake its TLS layer broke off, whatever the alert.
+_TLS_LAYER_FAILED = "DTLS backend failed"
 
 
 def peer_holds_stale_session(exc: BaseException) -> bool:
-    """Whether `exc` is the appliance rejecting a handshake it has stale state for."""
+    """Whether `exc` is the appliance rejecting a handshake it has stale state for.
+
+    smartthings-local stopped naming the alert in its errors: whatever the appliance
+    answered is now a bare SessionError whose cause says that the TLS layer failed. The
+    alert itself reaches only the library's log, so a rejected certificate is no longer
+    told apart here. That costs two more handshakes, each answered at once; not trying
+    another port leaves the appliance out of reach until it forgets the old session.
+    """
+    if isinstance(exc, (HandshakeRefusedError, PeerInitiatedHandshakeError)):
+        return True
+    if type(exc) is SessionError and str(exc.__cause__) == _TLS_LAYER_FAILED:
+        return True
     text = str(exc).lower()
     return any(alert in text for alert in _STALE_PEER_ALERTS)
 
@@ -55,10 +68,9 @@ def peer_holds_stale_session(exc: BaseException) -> bool:
 def refused_handshake(exc: BaseException) -> bool:
     """Whether the appliance answered the handshake and turned it down.
 
-    Wider than the above, which also decides when to try another source port.
+    An owner key that is turned down looks the same: ask `refuses_owner_key` first.
     """
-    return (isinstance(exc, (HandshakeRefusedError, PeerInitiatedHandshakeError))
-            or peer_holds_stale_session(exc))
+    return peer_holds_stale_session(exc)
 
 
 class ProbeFailure(ConnectionError):

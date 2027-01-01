@@ -31,7 +31,7 @@ class _AirConditioner:
         self.written, self.read, self.pushes, self.unreadable = [], [], True, False
         self.notify = None
 
-    async def write(self, path, body):
+    async def write(self, path, body, **_):
         href = "/" + "/".join(path)
         self.written.append((href, body))
         self.resources[href] = self.resources[href] | body
@@ -41,7 +41,7 @@ class _AirConditioner:
                 self.notify("/power/vs/0", {POWER: "On"})
         return {"controlResponse": {"result": True}}
 
-    async def read_resource(self, path):
+    async def read_resource(self, path, **_):
         href = "/" + "/".join(path)
         self.read.append(href)
         if self.unreadable:
@@ -212,7 +212,7 @@ def test_an_off_is_sent_while_the_unit_is_still_coming_on(build):
 
 
 def _refusing(unit, then):
-    async def refuse(path, body):
+    async def refuse(path, body, **_):
         unit.written.append(("/" + "/".join(path), body))
         unit.resources["/power/vs/0"] = {POWER: then}
         return {"controlResponse": {"result": False}}

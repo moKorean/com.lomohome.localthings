@@ -77,6 +77,9 @@ class Spec:
     # Other resources the appliance changes by itself when this one is written. Read
     # again shortly after, because the push that says so can be lost.
     also_moves: tuple[str, ...] = ()
+    # Give up on a silent session early and send again on a new one. Only for a write
+    # that does no harm when it arrives twice.
+    urgent: bool = False
 
     @property
     def writable(self) -> bool:
