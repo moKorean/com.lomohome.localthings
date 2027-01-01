@@ -1420,7 +1420,7 @@ answers none is a different case, and the living-room air conditioner here
         path_segs, body = payload
         # Due to be read again means it may be changing by itself right now, and a
         # reading from before the change would be believed.
-        moving = spec.href in self._rereads
+        moving, pushed = spec.href in self._rereads, self._last_notify_at
         repeat = self._held(spec, value, rep, body) is not None
         if spec.confirm or repeat:
             try:
@@ -1431,6 +1431,11 @@ answers none is a different case, and the living-room air conditioner here
                 self.log(f"reading {spec.href} before the write failed: {exc}")
                 rep = {}
             held = self._held(spec, value, rep, body)
+            repeat = repeat or held is not None
+            # Asked again: a mode write may have finished, or a push come in, while this
+            # reading waited its turn. Sending one too many is the harmless mistake.
+            moving = (moving or spec.href in self._rereads
+                      or pushed != self._last_notify_at)
             if held is not None and not moving:
                 await self.set_capability_value(capability, held)
                 await self._apply_href(spec.href)

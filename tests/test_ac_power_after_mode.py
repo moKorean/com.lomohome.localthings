@@ -96,6 +96,7 @@ def build(monkeypatch):
 async def _quiet(device):
     while device._tasks:
         await asyncio.gather(*device._tasks)
+        await asyncio.sleep(0)
 
 
 def test_off_reaches_a_unit_that_a_mode_switched_back_on(build):
@@ -197,6 +198,7 @@ def test_a_changed_value_costs_no_extra_read(build):
 def test_an_off_is_sent_while_the_unit_is_still_coming_on(build):
     """The mode was taken and the power still reads Off: that reading is not believed."""
     unit = _AirConditioner(power="Off")
+    unit.pushes = False
     device = build(unit)
 
     async def run():
@@ -271,3 +273,24 @@ def test_nothing_is_read_once_the_device_is_gone(build):
     asyncio.run(run())
     assert unit.read == []
     assert unit.retired is True
+
+
+@pytest.mark.parametrize("meanwhile", ["mode written", "push"])
+def test_an_off_is_sent_if_something_happened_while_the_unit_was_asked(build, meanwhile):
+    unit = _AirConditioner(power="Off")
+    unit.pushes = False
+    device = build(unit)
+    take = unit.read_resource
+
+    async def slow(path):
+        taken = await take(path)
+        if len(unit.read) == 1:
+            if meanwhile == "push":
+                unit.notify("/power/vs/0", {POWER: "On"})
+            else:
+                await device._write("localthings_ac_mode", "Fan")
+        return taken
+
+    unit.read_resource = slow
+    asyncio.run(device._write("onoff", False))
+    assert unit.switched() == ["Off"]

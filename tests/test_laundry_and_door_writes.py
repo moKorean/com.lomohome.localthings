@@ -129,7 +129,7 @@ def washer(monkeypatch):
         device = object.__new__(type("Device", (module.ApplianceDevice,), {}))
         device._registry, device._resources = appliances.WASHER, json.loads(json.dumps(resources))
         device._language, device._settling, device._rereads, device.shown = "en", {}, {}, {}
-        device._session = _Session(answers)
+        device._session, device._last_notify_at = _Session(answers), 0.0
         device.log = lambda *_: None
 
         async def set_value(capability, value):
