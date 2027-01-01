@@ -64,8 +64,11 @@ nmap -Pn -sU -p 5683,49152-49160 "$APPLIANCE_IP"
 the app asks for it there.
 
 Televisions, soundbars, Family Hub refrigerators and some LCD ovens and washer-dryers
-take a **per-appliance owner key** instead of a certificate. They cannot be connected
-yet, and pairing says so.
+take a **per-appliance owner key** instead of a certificate. If you already have the key
+for a refrigerator, oven or laundry appliance, enter it while pairing (**Use an owner
+key**) or in **Repair**; no certificate is needed for it. Homey keeps the key without
+encryption. The app does not explain how to get one. None of this has been tried on
+hardware here yet. Televisions and soundbars are not supported even with a key.
 
 The app's **Add device → Search** does the same thing across your whole network, and
 identifies what answers, so you do not need to know any addresses.
