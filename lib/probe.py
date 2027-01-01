@@ -667,13 +667,17 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
             and key == _ERR_HANDSHAKE_TIMEOUT):
         # The ordinary way once more first: a single handshake may simply have been lost,
         # and an appliance connected with short messages goes without push from then on.
-        # Then twice, because the appliance may still hold the handshake it dropped out
-        # of, and the first attempt only clears that away.
-        source_attempt = 0
-        for number, short in enumerate((False, True, True)):
-            if number == 1:
+        # If that is refused the appliance never left, and another source port is the cure.
+        # The short way gets two tries, because the appliance may still hold the handshake
+        # it dropped out of, and the first only clears that away.
+        source_attempt, settled = 0, False
+        plan = [False, True, True]
+        while plan:
+            short = plan.pop(0)
+            if short and not settled:
                 report(stage="fragmented")
                 time.sleep(FRAGMENTED_SETTLE_S)
+                settled = True
             else:
                 report(stage="connect", port=silent_port)
             try:
@@ -687,6 +691,9 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
                     break
                 if peer_holds_stale_session(exc):
                     source_attempt += 1
+                    if not short:
+                        key = _ERR_HANDSHAKE
+                        plan = [False] if source_attempt < len(DTLS_LOCAL_PORT_BASES) else []
     raise ProbeFailure(
         key, host=host,
         detail=f"No port on {host} completed a session "

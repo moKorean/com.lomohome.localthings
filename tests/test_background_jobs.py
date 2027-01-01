@@ -268,9 +268,10 @@ class Device:
     def probe_call(self, *args, **keywords):
         return probe.probe(*args, **keywords)
 
-    async def probe_here(self, host, cert, key, owner_key, report, **_):
+    async def probe_here(self, host, cert, key, owner_key, report, **keywords):
         self.stepped_aside = True
-        return await asyncio.to_thread(probe.probe, host, cert, key, report=report)
+        return await asyncio.to_thread(
+            probe.probe, host, cert, key, report=report, **keywords)
 
     def known_cause(self, _exc):
         return "refused"
@@ -370,6 +371,31 @@ def test_a_key_entered_in_repair_takes_its_turn_too(driver, appliances):
     state, device = asyncio.run(run())
     assert state["result"] == {"host": HOST, "port": 49154}
     assert device.moved is None
+
+
+@pytest.mark.parametrize("name, host, patient", [
+    ("repair_host", HOST, True), ("repair_host", "192.0.2.5", True),
+    ("repair_find", HOST, False)])
+def test_only_a_typed_address_finds_out_again_how_to_connect(
+        driver, appliances, monkeypatch, name, host, patient):
+    async def sweep(**_):
+        return [(host, 49154)]
+
+    monkeypatch.setattr("lib.discovery.sweep", sweep)
+
+    async def run():
+        device, view = Device(), View()
+        await driver.on_repair(view, device)
+        return await view.until(await view.emit(name, host=host))
+
+    assert asyncio.run(run())["result"]["ok"] is True
+    assert appliances.patient == {host: patient}
+
+
+@pytest.mark.parametrize("own, shown", [("10.0.0.2", "10.0.0"), ("", "")])
+def test_a_guessed_subnet_is_not_shown_as_the_homeys(driver, monkeypatch, own, shown):
+    monkeypatch.setattr("lib.discovery.local_subnet", lambda: ("10.0.0", own))
+    assert asyncio.run(driver._on_get_state())["subnet"] == shown
 
 
 def test_repair_says_why_when_the_appliance_did(driver, appliances, monkeypatch):

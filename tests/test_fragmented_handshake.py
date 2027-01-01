@@ -90,6 +90,21 @@ def test_one_lost_handshake_does_not_change_how_an_appliance_is_read(reach, wait
     assert not waited
 
 
+def test_an_appliance_that_answers_the_retry_is_not_one_that_dropped_out(reach, waited):  # noqa: F811
+    """It held the lost handshake and refused the next. Another port is the cure."""
+    appliance = reach(Appliance(handshake=_after(_silent, _stale)))
+    assert "fragmented" not in probe.probe(HOST, "cert", "key", fragmented=None)
+    ports = [kwargs["local_port"] for _port, kwargs in appliance.built]
+    assert ports[0] == ports[1] != ports[2] and not waited
+
+
+def test_one_that_refuses_every_retry_is_said_to_refuse(reach, waited):  # noqa: F811
+    reach(Appliance(handshake=_after(_silent, *[_stale] * 9)))
+    with pytest.raises(probe.ProbeFailure) as caught:
+        probe.probe(HOST, "cert", "key", fragmented=None)
+    assert caught.value.error_key == "error.probe_handshake_refused" and not waited
+
+
 @pytest.mark.parametrize("answer", [_silent, _stale], ids=["silent", "refused"])
 def test_the_short_way_may_need_a_second_attempt(reach, answer):  # noqa: F811
     """The handshake that drove it off is still open on its side, and has to go first."""
