@@ -325,7 +325,7 @@ class Session:
                 return await self._get_unlocked(path_segs, query)
             except (ConnectionError, TimeoutError) as exc:
                 self._log(f"GET /{'/'.join(path_segs)} failed ({exc}); reconnecting")
-                await self._close_unlocked(dead=True)
+                await self._close_unlocked(dead=not isinstance(exc, _Answered))
                 await self._connect_unlocked()
                 return await self._get_unlocked(path_segs, query)
 

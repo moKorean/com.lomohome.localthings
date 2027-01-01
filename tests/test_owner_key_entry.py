@@ -176,7 +176,10 @@ def test_an_appliance_ignoring_the_fixed_source_port_gets_another(reach):
 @pytest.mark.parametrize("afterwards", [TimeoutError("x"), HandshakeRefusedError()])
 def test_a_refused_key_is_named_whatever_the_next_source_port_gets(reach, afterwards):
     """A broken-off handshake is tried from other ports, which say less about the key."""
+    tried = []
+
     def handshake(_port, kwargs):
+        tried.append(kwargs["local_port"])
         if kwargs["local_port"] != probe.local_source_port(HOST):
             return afterwards
         refused = SessionError()
@@ -187,6 +190,7 @@ def test_a_refused_key_is_named_whatever_the_next_source_port_gets(reach, afterw
     with pytest.raises(probe.ProbeFailure) as caught:
         probe.probe(HOST, "", "", KEY)
     assert caught.value.error_key == "error.owner_key_refused"
+    assert None not in tried  # the key was answered, so the source port was not ignored
 
 
 @pytest.mark.parametrize("failure,key,attempts", [

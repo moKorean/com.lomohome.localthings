@@ -183,13 +183,13 @@ def test_the_real_library_lets_go_of_a_silent_session_at_once(monkeypatch):
 
     The library is the real one down to the datagram, so its pacing is in this.
     """
-    sent = []
+    sent, told = [], []
 
     class Dtls(DtlsCoapSession):
         silent = True
 
         def connect(self):
-            self.conn, self.sock = object(), None
+            self.conn, self.sock = object(), socket.socket()
             self.answers = not Dtls.silent
             Dtls.silent = False
 
@@ -204,7 +204,7 @@ def test_the_real_library_lets_go_of_a_silent_session_at_once(monkeypatch):
             sent.append(self)
 
         def _send_close_notify(self, *_):
-            pass
+            told.append(self)
 
         def post(self, *_args, **_kwargs):
             self.pace()
@@ -228,6 +228,8 @@ def test_the_real_library_lets_go_of_a_silent_session_at_once(monkeypatch):
         await session.write(POWER, {"x": 1})
         assert time.monotonic() - started < 1.5
         assert old not in sent
+        # Without it the appliance may refuse the next session for minutes.
+        assert told == [old]
         session._resubscribing.cancel()
 
     asyncio.run(run())
@@ -244,6 +246,22 @@ def test_an_answer_that_is_an_error_does_not_cost_the_session(connected):
 
     asyncio.run(run())
     assert session.connected and "close" not in appliance.events
+
+
+def test_an_ordinary_read_takes_back_the_observations_of_a_live_session(connected):
+    """It starts again after an error reply too, and this appliance is listening."""
+    _, session, start = connected("answers")
+    forgotten = []
+
+    async def run():
+        await start()
+        session._session.get = lambda *_a, **_k: (0x84, b"")
+        session._session._clear_observe_relations = lambda: forgotten.append(1)
+        await session.read_resource(POWER)
+        await session.write(POWER, {"x": 1})
+
+    asyncio.run(run())
+    assert forgotten == []
 
 
 def test_a_refusal_is_reported_over_the_silence_after_it(connected):
