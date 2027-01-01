@@ -256,7 +256,13 @@
       keyNeedBoth: 'Enter both the owner identity and the owner key.',
       keyFormat_identity: 'The owner identity has to be a UUID, for example 12345678-1234-1234-1234-123456789abc.',
       keyFormat_key: 'The owner key has to be 32 or 64 hexadecimal characters (0-9, a-f).',
-      keyLost: 'The app no longer knows about this attempt. Try again.',
+      stage_ports: 'Looking for a port that answers…',
+      stage_connect: 'Connecting on port {0}…',
+      stage_read: 'Connected. Reading the appliance…',
+      stage_cause: 'No connection. Finding out why…',
+      stage_waiting: 'An earlier attempt at this address is still finishing. Waiting for it…',
+      elapsed: '({0} s)',
+      attemptLost: 'The app no longer knows about this attempt. Try again.',
       keyOpen: 'Use an owner key',
       keyEnter: 'Enter key',
       keyConnect: 'Connect with the key',
@@ -322,7 +328,13 @@
       keyNeedBoth: '소유자 식별자와 소유자 키를 모두 입력하세요.',
       keyFormat_identity: '소유자 식별자는 UUID 형식이어야 합니다. 예: 12345678-1234-1234-1234-123456789abc',
       keyFormat_key: '소유자 키는 32자리 또는 64자리 16진수(0-9, a-f)여야 합니다.',
-      keyLost: '앱이 이 연결 시도를 더 이상 알지 못합니다. 다시 시도하세요.',
+      stage_ports: '응답하는 포트를 찾는 중…',
+      stage_connect: '{0}번 포트에 연결하는 중…',
+      stage_read: '연결되었습니다. 가전 상태를 읽는 중…',
+      stage_cause: '연결되지 않아 원인을 확인하는 중…',
+      stage_waiting: '이 주소로 먼저 시작한 시도가 끝나기를 기다리는 중…',
+      elapsed: '({0}초)',
+      attemptLost: '앱이 이 연결 시도를 더 이상 알지 못합니다. 다시 시도하세요.',
       keyOpen: '소유자 키 사용',
       keyEnter: '키 입력',
       keyConnect: '키로 연결',
@@ -706,13 +718,12 @@
   }
 
   function connect() {
-    var button = document.getElementById('btn-connect');
+    if (working) return;
     var host = resolvedHost();
     if (!host) return message('err', t('needHost'));
     if (!validHost(host, hostWasPrefixed())) return message('err', t('badHost', host));
 
-    show('summary', false);
-    button.disabled = true;
+    begin();
     message('', t('probing'), true);
 
     // Reaching the appliance and having Homey accept it are separate failures with
@@ -720,21 +731,32 @@
     // so they are caught separately. Sharing one handler reported both as the same
     // unattributed error, which left no way to tell which half had gone wrong.
     H.emit('probe', { host: host, language: LANG })
+      .then(function (state) {
+        return collect(state, function (now) {
+          message('', progressText(now, t('probing')), true);
+        });
+      })
       .catch(function (err) {
         throw new Error(t('probeFailed', describe(err)));
       })
       .then(function (result) {
-        button.disabled = false;
         if (result.owner_key_required) {
           message('warn', result.message);
           return openKeyForm(result.identity);
         }
         return addResult(result);
       })
-      .catch(function (err) {
-        button.disabled = false;
-        message('err', describe(err));
-      });
+      .catch(function (err) { message('err', describe(err)); })
+      .then(function () { lock(false); });
+  }
+
+  // Nothing an earlier attempt put on the page may be read as this one's.
+  function begin() {
+    lock(true);
+    show('summary', false);
+    show('report', false);
+    message('', '');
+    message('', '', false, 'key-msg');
   }
 
   // `id` is where the messages go: both forms end here.
@@ -811,21 +833,52 @@
     var form = readKeyForm();
     return H.emit('owner_key_start',
       { host: host, identity: form.identity, key: form.key, language: LANG })
-      .then(collect);
+      .then(function (state) {
+        return collect(state, function (now) {
+          message('', progressText(now, t('keyConnecting')), true, 'key-msg');
+        });
+      });
   }
 
-  // The outcome of something the driver runs in the background, or `state` itself when
-  // it was answered directly.
-  function collect(state) {
-    if (!('running' in state)) return state;
+  // The outcome of something the driver runs in the background, or an Error with its
+  // cause. Everything that reaches an appliance goes this way, because Homey.emit gives
+  // up after 30 s. `tell` is handed each state on the way. The attempt's number is what
+  // keeps an earlier attempt's outcome from being taken for this one's.
+  function collect(state, tell) {
     if (!state.running) {
       if (state.error) throw new Error(state.error);
-      if (!state.result) throw new Error(t('keyLost'));
+      if (!state.result) throw new Error(t('attemptLost'));
       return state.result;
     }
+    tell(state);
     return new Promise(function (resolve) { setTimeout(resolve, 1200); })
-      .then(function () { return H.emit('owner_key_status', {}); })
-      .then(collect);
+      .then(function () { return askStatus(state.attempt, 3); })
+      .then(function (next) { return collect(next, tell); });
+  }
+
+  // One question that goes unanswered does not end an attempt that is still running.
+  function askStatus(attempt, tries) {
+    return H.emit('job_status', { attempt: attempt }).catch(function (err) {
+      if (tries <= 1) throw err;
+      return askStatus(attempt, tries - 1);
+    });
+  }
+
+  // What the driver is doing, or `otherwise` until it has said.
+  function progressText(state, otherwise) {
+    var key = 'stage_' + state.stage;
+    var text = STRINGS.en[key]
+      ? t(key, state.host || state.port, state.index, state.total) : otherwise;
+    return text + (state.seconds ? ' ' + t('elapsed', state.seconds) : '');
+  }
+
+  var CONTROLS = ['host', 'btn-connect', 'btn-key'];
+
+  // One action at a time: they share one job, and the address must not change under it.
+  var working = false;
+  function lock(on) {
+    working = on;
+    CONTROLS.forEach(function (id) { document.getElementById(id).disabled = on; });
   }
 
   function openKeyForm(identity) {
@@ -840,27 +893,22 @@
   }
 
   function connectKey() {
-    var button = document.getElementById('btn-key');
+    if (working) return;
     var say = function (kind, text, loading) { message(kind, text, loading, 'key-msg'); };
     var host = resolvedHost();
     if (!host) return say('err', t('needHost'));
     if (!validHost(host, hostWasPrefixed())) return say('err', t('badHost', host));
     var attempt;
     try { attempt = connectWithKey(host); } catch (err) { return say('err', describe(err)); }
-    show('summary', false);
-    message('', '');
-    button.disabled = true;
+    begin();
     say('', t('keyConnecting'), true);
     attempt
       .then(function (result) {
         clearKeyForm();
         return addResult(result, 'key-msg');
       })
-      .then(function () { button.disabled = false; })
-      .catch(function (err) {
-        button.disabled = false;
-        say('err', describe(err));
-      });
+      .catch(function (err) { say('err', describe(err)); })
+      .then(function () { lock(false); });
   }
 
   // Ask the webview itself first. The driver also reports a language, but it has

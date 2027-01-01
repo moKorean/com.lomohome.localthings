@@ -243,6 +243,6 @@ def test_the_paths_that_do_probe_rebuild_the_session_afterwards():
             if isinstance(node, ast.AsyncFunctionDef) and node.name == name
         )
         body = ast.unparse(function)
-        assert "probe.probe" in body and "_repoint" in body, (
+        assert "self._probe(" in body and "_repoint" in body, (
             f"{name} probes without rebuilding the session"
         )

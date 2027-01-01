@@ -7,6 +7,9 @@ has demonstrably been talked to.
 """
 
 import asyncio
+import functools
+import itertools
+import time
 
 from homey import driver
 
@@ -40,16 +43,31 @@ _ISSUE_URL = "https://github.com/moKorean/com.lomohome.localthings/issues/new"
 CAPABILITY_LIGHT = "localthings_display_light"
 
 
-class _KeyJob:
-    """One attempt with an owner key, run in the background and collected by polling.
+# Numbers no two attempts share, whichever view they belong to.
+_ATTEMPTS = itertools.count(1)
 
-    `Homey.emit` gives up after 30 s and an attempt can take longer: an unanswered
-    handshake is 12 s by itself, and a Family Hub is read one resource at a time. The
-    outcome is dropped once collected, because a pairing outcome holds the key.
+
+class _Job:
+    """Work one view asked for, run in the background and collected by polling.
+
+    `Homey.emit` gives up after 30 s and reaching an appliance can take longer: an
+    unanswered handshake is 12 s by itself, and searching the network takes minutes. What
+    the user then saw was "Timeout after 30000ms" in place of the cause (#11, #16).
+
+    One job belongs to one session, so a view opened again starts with nothing. Within a
+    session every attempt has a number and its outcome is handed out only for that number.
+    It is dropped once collected, because a pairing outcome can hold an owner key.
     """
 
     def __init__(self):
         self._task = None
+        self._attempt = None
+        self._started = 0.0
+        self._progress = {}
+
+    def report(self, **progress) -> None:
+        """What the work is doing now. Called from the probe's thread too."""
+        self._progress = progress
 
     def start(self, work, language: str) -> dict:
         """Run `work`, or refuse while something else runs.
@@ -60,14 +78,21 @@ class _KeyJob:
         if self._task is not None and not self._task.done():
             work.close()
             raise ValueError(i18n.translate("error.still_working", language))
+        self._attempt = next(_ATTEMPTS)
+        self._started = time.monotonic()
+        self._progress = {}
         self._task = asyncio.create_task(work)
-        return {"running": True}
+        return self._running()
 
-    def status(self) -> dict:
-        if self._task is None:
+    def _running(self) -> dict:
+        return {"running": True, "attempt": self._attempt,
+                "seconds": int(time.monotonic() - self._started), **self._progress}
+
+    def status(self, attempt) -> dict:
+        if self._task is None or attempt != self._attempt:
             return {"running": False}
         if not self._task.done():
-            return {"running": True}
+            return self._running()
         task, self._task = self._task, None
         return {"running": False, **task.result()}
 
@@ -458,10 +483,10 @@ class ApplianceDriver(driver.Driver):
         session.set_handler("report_env", self._on_report_env)
         session.set_handler("discover_start", self._on_discover_start)
         session.set_handler("discover_status", self._on_discover_status)
-        session.set_handler("probe", self._on_probe)
         session.set_handler("resolve_name", self._on_resolve_name)
         session.set_handler("owner_identity", self._on_owner_identity)
-        self._offer_key_job(session, self._pair_with_key)
+        job = self._offer_job(session, self._pair_with_key)
+        session.set_handler("probe", functools.partial(self._on_probe, job))
 
     async def _language(self, data=None) -> str:
         """The UI language, preferring what the view just reported.
@@ -479,13 +504,13 @@ class ApplianceDriver(driver.Driver):
 
     # --- owner key --------------------------------------------------------
 
-    def _offer_key_job(self, session, connect) -> _KeyJob:
-        """Register `owner_key_start` and `owner_key_status` on one view's session.
+    def _offer_job(self, session, connect_with_key) -> _Job:
+        """One view's background job, with the two handlers every view needs.
 
-        `connect(host, owner_key, language)` does the work. The job belongs to the
-        session, so two open views cannot collect each other's outcome.
+        `job_status` collects whatever the job ran. `owner_key_start` checks what was
+        typed and runs `connect_with_key(host, owner_key, language, report)`.
         """
-        job = _KeyJob()
+        job = _Job()
 
         async def start(data=None, **_):
             data = data or {}
@@ -497,34 +522,57 @@ class ApplianceDriver(driver.Driver):
                 owner_key = OwnerKey(data.get("identity"), data.get("key"))
             except InvalidOwnerKey as exc:
                 raise ValueError(i18n.translate(exc.error_key, language)) from None
-            return job.start(
-                self._attempt_key(connect, host, owner_key, language), language)
+            self.log(f"connecting to {host} with an owner key")
+            return job.start(self._outcome(
+                f"owner key on {host}", language,
+                connect_with_key, host, owner_key, language, job.report), language)
 
         async def status(data=None, **_):
-            return job.status()
+            return job.status((data or {}).get("attempt"))
 
         session.set_handler("owner_key_start", start)
-        session.set_handler("owner_key_status", status)
+        session.set_handler("job_status", status)
         return job
 
-    async def _attempt_key(self, connect, host, owner_key, language) -> dict:
-        """`{"result": …}`, or `{"error": …}` with a sentence to show."""
-        self.log(f"connecting to {host} with an owner key")
+    async def _outcome(self, what: str, language: str, work, *args) -> dict:
+        """`work(*args)` as `{"result": …}`, or `{"error": …}` with a sentence to show.
+
+        An exception nobody worded is named by its type alone: its text may quote the
+        owner key.
+        """
         try:
-            return {"result": await connect(host, owner_key, language)}
+            return {"result": await work(*args)}
         except probe.ProbeFailure as failure:
-            self.log(f"owner key on {host} failed: {failure}")
+            # probe() names the message rather than rendering it, because it is blocking
+            # and knows nothing about who is looking. The detail it carries is for the
+            # log; the user gets the sentence for their own failure.
+            self.log(f"{what} failed: {failure}")
             return {"error": i18n.translate(
                 failure.error_key, language, **failure.params)}
         except ValueError as exc:
             return {"error": str(exc)}
         except Exception as exc:
-            self.log(f"owner key on {host} failed: {type(exc).__name__}")
+            self.log(f"{what} failed: {type(exc).__name__}")
             return {"error": type(exc).__name__}
 
-    async def _pair_with_key(self, host, owner_key, language) -> dict:
-        result = await self._run(probe.probe, host, "", "", owner_key)
+    async def _pair_with_key(self, host, owner_key, language, report) -> dict:
+        result = await self._probe(host, "", "", owner_key, report=report)
         return await self._describe(host, result, language, owner_key)
+
+    async def _probe(self, host: str, *credentials, report=None) -> dict:
+        """`probe.probe`, one at a time per address.
+
+        A view that was closed leaves its attempt running, and a second one to the same
+        appliance would share its fixed source port and fail for that reason.
+        """
+        locks = self.__dict__.setdefault("_probing", {})
+        lock = locks.setdefault(host, asyncio.Lock())
+        if lock.locked() and report is not None:
+            report(stage="waiting")
+        async with lock:
+            keywords = {} if report is None else {"report": report}
+            return await self._run(functools.partial(
+                probe.probe, host, *credentials, **keywords))
 
     async def _on_owner_identity(self, data=None, **_) -> dict:
         """The owner identity an appliance reports, to fill the field with."""
@@ -772,7 +820,7 @@ class ApplianceDriver(driver.Driver):
     async def _identify(self, host: str, cert_pem: str, key_pem: str,
                         language: str) -> dict:
         """Probe one address and describe what it is."""
-        result = await self._run(probe.probe, host, cert_pem, key_pem)
+        result = await self._probe(host, cert_pem, key_pem)
         resources = result["resources"]
         reg = registry.resolve(resources, result.get("device_types") or ())
         identity = read_identity(resources)
@@ -846,14 +894,14 @@ class ApplianceDriver(driver.Driver):
             "repair_state", self._for_session(self._on_repair_state, device))
         session.set_handler("owner_identity", self._on_owner_identity)
 
-        async def connect(host, owner_key, _language):
+        async def connect(host, owner_key, _language, _report):
             target = self._repair_target(None, device)
             result = await target.use_owner_key(owner_key, host)
             self.log(f"repair: {target.get_name()} now uses an owner key at "
                      f"{host}:{result['port']}")
             return {"host": host, "port": result["port"]}
 
-        job = self._offer_key_job(session, connect)
+        job = self._offer_job(session, connect)
         for name, handler in (
             ("repair_test", self._on_repair_test),
             ("repair_find", self._on_repair_find),
@@ -863,20 +911,18 @@ class ApplianceDriver(driver.Driver):
                 name, self._for_session(self._in_job(job, handler), device))
 
     def _in_job(self, job, handler):
-        """`handler`, collected like a key attempt when the device has an owner key.
+        """`handler`, run in `job` and collected with `job_status`.
 
-        Reading such an appliance can outlast `Homey.emit`. Every other device is
-        answered directly, as before.
+        Searching probes one address after another, and a single address can already
+        outlast `Homey.emit`.
         """
         async def collected(device, data):
             try:
-                return {"result": await handler(device, data)}
+                return {"result": await handler(device, data, job.report)}
             except Exception as exc:
                 return {"error": str(exc)[:200]}
 
         async def run(device, data=None):
-            if OwnerKey.from_store(device.get_store()) is None:
-                return await handler(device, data)
             return job.start(collected(device, data), await self._language(data))
 
         return run
@@ -937,7 +983,7 @@ class ApplianceDriver(driver.Driver):
             "owner_key": OwnerKey.from_store(store) is not None,
         }
 
-    async def _on_repair_test(self, device, data=None) -> dict:
+    async def _on_repair_test(self, device, data=None, report=None) -> dict:
         """Read /device/0 at the stored address and confirm it is still this unit.
 
         Reporting a serial mismatch matters as much as reporting a failure: it is the
@@ -961,7 +1007,7 @@ class ApplianceDriver(driver.Driver):
                     "expected": expected, "found": found, "host": host}
         return {"ok": True, "host": host, "port": result["port"], "serial": found}
 
-    async def _on_repair_find(self, device, data=None) -> dict:
+    async def _on_repair_find(self, device, data=None, report=None) -> dict:
         """Sweep for this appliance by serial and re-point the device at it."""
         store = device.get_store() or {}
         serial = str(store.get(STORE_SERIAL) or "")
@@ -971,9 +1017,12 @@ class ApplianceDriver(driver.Driver):
         if credentials is None:
             return {"ok": False, "reason": "no_credentials"}
 
-        for host, _port in await discovery.sweep():
+        found = await discovery.sweep()
+        for index, (host, _port) in enumerate(found, start=1):
+            if report is not None:
+                report(stage="checking", host=host, index=index, total=len(found))
             try:
-                result = await self._run(probe.probe, host, *credentials)
+                result = await self._probe(host, *credentials)
             except Exception:
                 continue
             if str(result["serial"]) != serial:
@@ -983,7 +1032,7 @@ class ApplianceDriver(driver.Driver):
             return {"ok": True, "host": host, "port": result["port"]}
         return {"ok": False, "reason": "not_found"}
 
-    async def _on_repair_host(self, device, data=None) -> dict:
+    async def _on_repair_host(self, device, data=None, report=None) -> dict:
         """Re-point at an address the user supplies, after checking it is this unit."""
         host = ((data or {}).get("host") or "").strip()
         if not host:
@@ -993,7 +1042,7 @@ class ApplianceDriver(driver.Driver):
         if credentials is None:
             return {"ok": False, "reason": "no_credentials"}
         try:
-            result = await self._run(probe.probe, host, *credentials)
+            result = await self._probe(host, *credentials, report=report)
         except probe.ProbeFailure as failure:
             # A new reason rather than 'unreachable': the view's own text for that one
             # says to check the address, which is wrong advice for a refused
@@ -1054,7 +1103,8 @@ class ApplianceDriver(driver.Driver):
         self.log(f"pair env: {data}")
         return {"ok": True}
 
-    async def _on_probe(self, data=None, **_) -> dict:
+    async def _on_probe(self, job, data=None, **_) -> dict:
+        """Start adding the appliance at an address with the certificate."""
         data = data or {}
         language = await self._language(data)
         host = (data.get("host") or "").strip()
@@ -1066,22 +1116,24 @@ class ApplianceDriver(driver.Driver):
             raise ValueError(i18n.translate("error.no_credentials", language))
 
         self.log(f"probing {host}")
+        return job.start(self._outcome(
+            f"probe {host}", language, self._pair_with_certificate,
+            host, cert_pem, key_pem, language, job.report), language)
+
+    async def _pair_with_certificate(self, host, cert_pem, key_pem, language,
+                                     report) -> dict:
         try:
-            result = await self._run(probe.probe, host, cert_pem, key_pem)
+            result = await self._probe(host, cert_pem, key_pem, report=report)
         except probe.ProbeFailure as failure:
-            # probe() names the message rather than rendering it, because it is
-            # blocking and knows nothing about who is looking. The detail it carries
-            # is for the log; the user gets the sentence for their own failure.
+            if failure.error_key != probe.OWNER_KEY_REQUIRED:
+                raise
             self.log(f"probe {host} failed: {failure}")
-            if failure.error_key == probe.OWNER_KEY_REQUIRED:
-                return {
-                    "owner_key_required": True,
-                    "message": i18n.translate(
-                        failure.error_key, language, **failure.params),
-                    "identity": await self._run(probe.owner_identity, host),
-                }
-            raise ValueError(i18n.translate(
-                failure.error_key, language, **failure.params)) from failure
+            return {
+                "owner_key_required": True,
+                "message": i18n.translate(
+                    failure.error_key, language, **failure.params),
+                "identity": await self._run(probe.owner_identity, host),
+            }
         return await self._describe(host, result, language)
 
     async def _describe(self, host: str, result: dict, language: str,

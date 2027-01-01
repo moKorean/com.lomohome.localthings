@@ -127,7 +127,7 @@ def test_without_a_key_no_second_way_of_connecting_or_reading_is_tried(reach):
     appliance = reach(Appliance(handshake=lambda *_: TimeoutError("x")))
     with pytest.raises(probe.ProbeFailure) as caught:
         probe.probe(HOST, "cert", "key")
-    assert caught.value.error_key == "error.probe_handshake_refused"
+    assert caught.value.error_key == "error.probe_handshake_timeout"
     assert len(appliance.built) == 1
 
     appliance = reach(Appliance(device0="links"))
@@ -478,11 +478,17 @@ class View:
         self.handlers[name] = handler
 
     async def key(self, **data):
-        state = await self.handlers["owner_key_start"](
-            {"host": HOST, "identity": IDENTITY, "key": SECRET, **data})
+        return await self.ask(
+            "owner_key_start",
+            **{"host": HOST, "identity": IDENTITY, "key": SECRET, **data})
+
+    async def ask(self, name, **data):
+        return await self.collect(await self.handlers[name](data))
+
+    async def collect(self, state):
         while state["running"]:
             await asyncio.sleep(0.01)
-            state = await self.handlers["owner_key_status"]({})
+            state = await self.handlers["job_status"]({"attempt": state["attempt"]})
         return state
 
 
@@ -504,14 +510,23 @@ FRIDGE = {
 }
 
 
+async def _add(driver):
+    view = View()
+    await driver.on_pair(view)
+    return await view.ask("probe", host=HOST)
+
+
 def test_pairing_with_a_key_needs_no_certificate(reach, driver):
     reach(Appliance(FRIDGE, device0="links"))
 
     async def run():
         view = View()
         await driver.on_pair(view)
-        state = await view.key()
-        assert await view.handlers["owner_key_status"]({}) == {"running": False}, \
+        first = await view.handlers["owner_key_start"](
+            {"host": HOST, "identity": IDENTITY, "key": SECRET})
+        state = await view.collect(first)
+        again = await view.handlers["job_status"]({"attempt": first["attempt"]})
+        assert again == {"running": False}, \
             "the outcome holds the key and is still there after it was collected"
         return state
 
@@ -530,7 +545,7 @@ def test_an_appliance_paired_with_the_certificate_stores_nothing_new(
 
     monkeypatch.setattr(driver, "_credentials", pems)
     reach(Appliance(FRIDGE))
-    result = asyncio.run(driver._on_probe({"host": HOST}))
+    result = asyncio.run(_add(driver))["result"]
     assert set(result["device"]["store"]) == {"host", "port", "serial"}
 
 
@@ -573,7 +588,7 @@ def test_an_appliance_that_wants_a_key_is_offered_the_form(reach, driver, monkey
     monkeypatch.setattr(probe, "needs_owner_key", lambda host: True)
     monkeypatch.setattr(probe, "owner_identity", lambda host: IDENTITY)
     reach(Appliance(handshake=lambda *_: TimeoutError("x")))
-    answer = asyncio.run(driver._on_probe({"host": HOST}))
+    answer = asyncio.run(_add(driver))["result"]
     assert answer["owner_key_required"] is True
     assert answer["identity"] == IDENTITY
     assert IDENTITY not in "".join(driver.logged)
@@ -616,37 +631,13 @@ def test_a_second_action_is_refused_while_one_runs(reach, driver, modules):
         view = View()
         device = _paired(modules, KEY.to_store())
         await driver.on_repair(view, device)
-        await view.handlers["repair_test"]({})
+        first = await view.handlers["repair_test"]({})
         with pytest.raises(ValueError, match="still running"):
             await view.key(key="cd" * 16)
-        state = {"running": True}
-        while state["running"]:
-            await asyncio.sleep(0.01)
-            state = await view.handlers["owner_key_status"]({})
-        return state, device.store["owner_key"]
+        return await view.collect(first), device.store["owner_key"]
 
     state, stored = asyncio.run(run())
     assert state["result"]["ok"] is True and stored == SECRET
-
-
-def test_repair_answers_directly_only_without_a_key(reach, driver, modules):
-    """Reading an appliance with a key can outlast what Homey.emit allows."""
-    reach(Appliance())
-
-    async def run(store):
-        view = View()
-        await driver.on_repair(view, _paired(modules, store))
-        state = first = await view.handlers["repair_host"]({"host": HOST})
-        while state.get("running"):
-            await asyncio.sleep(0.01)
-            state = await view.handlers["owner_key_status"]({})
-        return first, state
-
-    first, _state = asyncio.run(run(None))
-    assert first == {"ok": False, "reason": "no_credentials"}
-    first, state = asyncio.run(run(KEY.to_store()))
-    assert first == {"running": True}
-    assert state["result"] == {"ok": True, "host": HOST, "port": 51900}
 
 
 def test_the_identity_is_suggested_only_when_there_is_one(monkeypatch):

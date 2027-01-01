@@ -79,6 +79,7 @@ class ProbeFailure(ConnectionError):
 _ERR_NO_RESPONSE = "error.probe_no_response"
 _ERR_NO_DTLS = "error.probe_no_dtls_server"
 _ERR_HANDSHAKE = "error.probe_handshake_refused"
+_ERR_HANDSHAKE_TIMEOUT = "error.probe_handshake_timeout"
 _ERR_CERTIFICATE = "error.probe_certificate_refused"
 _ERR_LEGACY_BRIDGE = "error.probe_legacy_bridge"
 _ERR_OWNER_KEY = "error.probe_owner_key_required"
@@ -426,7 +427,7 @@ def _no_port_failure(host: str, fallback_key: str, detail: str) -> ProbeFailure:
 
 
 def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
-          owner_key: OwnerKey | None = None) -> dict:
+          owner_key: OwnerKey | None = None, report=lambda **_: None) -> dict:
     """Find the live port and read /device/0. Blocking; run in an executor.
 
     Returns {port, serial, resources, device_types}. Raises ConnectionError when no
@@ -438,6 +439,9 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
 
     With an `owner_key` the result also carries `read_mode` and `ephemeral_source_port`,
     which the device needs to read this appliance again.
+
+    `report(stage=…)` is called from this thread as the attempt moves on: `ports`,
+    `connect` (with `port`), `read`, and `cause` while a failure is being explained.
     """
 
     def attempt_once(port: int, source_attempt: int | None) -> dict:
@@ -455,6 +459,7 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
             # Past this line the handshake completed, so a failure from here on is
             # the certificate rather than the connection — see the note above.
             answered.add(port)
+            report(stage="read", port=port)
             if owner_key is not None:
                 resources, read_mode = _read_with_owner_key(session)
                 return {
@@ -482,6 +487,7 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
                 with contextlib.suppress(Exception):
                     session.close()
 
+    report(stage="ports")
     last_error = None
     unreachable = 0
     answered: set[int] = set()
@@ -522,6 +528,7 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
         # port would report "no port answered" for a device that is simply waiting
         # to be approached from a 5-tuple it has no state for.
         for source_attempt in range(len(DTLS_LOCAL_PORT_BASES)):
+            report(stage="connect", port=port)
             try:
                 return attempt_once(port, source_attempt)
             except Exception as exc:
@@ -538,14 +545,15 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
                 last_error = exc
         if owner_key is not None and refuses_owner_key(last_error):
             refused = True
+    report(stage="cause")
     if not tried:
         raise _no_port_failure(
             host, _ERR_NO_RESPONSE,
             f"No live DTLS port on {host} in "
             f"{PROBE_PORT_RANGE[0]}-{PROBE_PORT_RANGE[-1]}, and none advertised",
         )
-    # Skipped for a host that showed no sign of life: asking costs five of the thirty
-    # seconds the pairing view allows. A television advertises no port and still counts.
+    # Skipped for a host that showed no sign of life: asking costs five seconds and
+    # cannot be answered. A television advertises no port and still counts.
     alive = bool(advertised) or last_error is not None
     if owner_key is None and alive and needs_owner_key(host):
         raise ProbeFailure(
@@ -561,8 +569,11 @@ def probe(host: str, leaf_cert_pem: str, leaf_key_pem: str,
     # `answered` is what separates the two: a handshake that completed on some port
     # and then produced nothing usable points at the certificate, and that is worth
     # saying because the fix is a button in the app settings. Anything else is a
-    # connection that never got up, which usually clears by itself.
-    key = _ERR_CERTIFICATE if answered else _ERR_HANDSHAKE
+    # connection that never got up, which usually clears by itself. Silence and a
+    # refusal are told apart, because an appliance that answers is not switched off.
+    key = (_ERR_CERTIFICATE if answered
+           else _ERR_HANDSHAKE_TIMEOUT if isinstance(last_error, TimeoutError)
+           else _ERR_HANDSHAKE)
     if owner_key is not None:
         key = (_ERR_KEY_UNREADABLE if answered
                else _ERR_KEY_REFUSED if refused
