@@ -45,7 +45,7 @@ from lib.const import (
 )
 from lib.owner_key import OwnerKey
 from lib.registry import courses, fridge_doors
-from lib.registry.base import ValueNotAdvertised
+from lib.registry.base import NeverOffered, ValueNotAdvertised
 from lib.registry.shared import is_door
 from lib.resources import read_serial
 from lib.session import Session, WriteRefused
@@ -661,7 +661,7 @@ answers none is a different case, and the living-room air conditioner here
             hrefs |= {spec.href} if spec else set()
         try:
             # Before the value: Homey need not take one that is not in its list yet.
-            await self._sync_capability_options()
+            await self._sync_capability_options(lists_only=True)
             for each in sorted(hrefs):
                 await self._apply(self._resources, only_href=each)
         except Exception as exc:
@@ -1249,8 +1249,11 @@ answers none is a different case, and the living-room air conditioner here
             # A wrong class is a cosmetic problem; refusing to start over it is not.
             self.log(f"device class {wanted} rejected: {exc}")
 
-    async def _sync_capability_options(self) -> None:
-        """Push per-device capability options (ranges, sub-capability titles).
+    async def _sync_capability_options(self, lists_only: bool = False) -> None:
+        """Push per-device capability options (ranges, lists, sub-capability titles).
+
+        `lists_only` is for a pushed update, which may carry less than a full reading
+        does: a range is then left as it is until the next poll.
 
         Done here rather than only at creation so a device paired before a fix picks
         the corrected bounds up on its next start — a slider whose range came from
@@ -1272,7 +1275,7 @@ answers none is a different case, and the living-room air conditioner here
         options = self._registry.capability_options(self._resources, language)
         own = set(self.get_capabilities())
         for capability, values in options.items():
-            if capability not in own:
+            if capability not in own or (lists_only and "values" not in values):
                 continue
             # Skip what is already applied. This runs on every poll so that a range
             # the appliance changes is followed, and re-pushing 30-odd unchanged
@@ -1568,7 +1571,8 @@ answers none is a different case, and the living-room air conditioner here
             self.log(
                 f"write {capability}={value!r} refused by {spec.href} "
                 f"supportedModes {refused.supported!r}")
-            raise RuntimeError(i18n.translate(
+            kind = NeverOffered if refused.lasting else RuntimeError
+            raise kind(i18n.translate(
                 "error.value_not_advertised", self._language,
                 value=self._label_value(capability, value),
                 supported=", ".join(

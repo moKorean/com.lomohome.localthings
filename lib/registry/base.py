@@ -32,10 +32,17 @@ class ValueNotAdvertised(Exception):
     on 2026-08-21, did not reproduce.
     """
 
-    def __init__(self, value, supported):
+    def __init__(self, value, supported, lasting=False):
         super().__init__(f"{value!r} not in {supported!r}")
         self.value = value
         self.supported = supported
+        # The unit does not have it at all, so asking again is no use. Not for a list
+        # like the one above, which was whole again when somebody looked.
+        self.lasting = lasting
+
+
+class NeverOffered(RuntimeError):
+    """What the user is told about a `lasting` one: no reason to retry the write."""
 
 
 @dataclass(frozen=True)

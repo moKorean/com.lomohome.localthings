@@ -13,8 +13,9 @@ from pathlib import Path
 import pytest
 
 from lib.registry import airconditioner
-from lib.registry.base import ValueNotAdvertised
+from lib.registry.base import NeverOffered, ValueNotAdvertised
 from tests.test_ac_power_after_mode import _AirConditioner, build  # noqa: F401
+from tests.test_flow_cards import _StubHomey, driver_instance  # noqa: F401
 
 ROOT = Path(__file__).parent.parent
 DUMPS = ROOT.parent / "localthings-reference" / "tests" / "fixtures"
@@ -217,6 +218,86 @@ def test_the_speed_chosen_is_the_one_sent_and_shown(paired, speed, code):
     asyncio.run(device._write("localthings_fan_mode", speed))
     assert unit.written == [(FAN, {CODE: code})]
     assert device.shown["localthings_fan_mode"] == speed
+
+
+def test_a_poll_lists_a_new_speed_before_it_shows_it(paired):
+    _, device = paired(WITHOUT)
+    _push(device, WITHOUT)
+    resources = {**device._resources, FAN: {**WITH_TURBO, CODE: "4"}}
+
+    async def read():
+        return resources
+
+    async def nothing(*_):
+        return None
+
+    device._owner_key = object()
+    device._session = type("Session", (), {"read_device0": staticmethod(read)})()
+    device._identity_is_verifiable = lambda: False
+    device._observable_hrefs = list
+    device._sync_capabilities = device.set_available = nothing
+    asyncio.run(device._read_and_apply())
+    assert device.shown["localthings_fan_mode"] == "turbo"
+
+
+def test_a_push_leaves_ranges_to_the_poll(paired):
+    """Only the list has to be there first, and a push may not carry the whole range."""
+    _, device = paired(WITHOUT)
+    given = []
+
+    async def note(capability, _options):
+        given.append(capability)
+
+    device.set_capability_options = note
+    device._registry = type("Registry", (), {
+        "specs": (), "capability_options": staticmethod(lambda *_: {
+            "onoff": {"min": 1}, "localthings_fan_mode": {"values": []}})})()
+    asyncio.run(device._apply_href(FAN))
+    assert given == ["localthings_fan_mode"]
+
+
+def test_a_device_being_added_gets_its_own_list(driver_instance):  # noqa: F811
+    for rep, speeds in ((WITHOUT, SPEEDS[:4]), (WITH_TURBO, SPEEDS)):
+        driver_instance._unique_name = lambda name: name
+        payload = driver_instance._device_payload(
+            "192.0.2.1", {"resources": {FAN: rep}, "serial": "x", "port": 1},
+            airconditioner.REGISTRY, "en")
+        options = payload["capabilitiesOptions"]["localthings_fan_mode"]
+        assert [row["id"] for row in options["values"]] == list(speeds)
+
+
+@pytest.mark.parametrize("rep, sent", [(WITH_TURBO, [{CODE: "4"}]), (WITHOUT, [])],
+                         ids=["with turbo", "without"])
+def test_the_combined_card_sets_turbo_or_says_at_once_why_not(
+        paired, driver_instance, rep, sent):  # noqa: F811
+    """Without the last part it asked four times, which takes ten seconds and more."""
+    unit, device = paired(rep)
+    asked = []
+
+    async def listener(capability, value):
+        asked.append(value)
+        await device._write(capability, value)
+
+    async def refresh():
+        return None
+
+    device.trigger_capability_listener, device.refresh_now = listener, refresh
+    device.shown["localthings_ac_mode"] = "Cool"
+    driver_instance.homey, driver_instance._AC_SETTLE_S = _StubHomey(), 0
+    card = driver_instance._on_set_ac_settings({"device": device, "fan": "turbo"})
+    if sent:
+        asyncio.run(card)
+    else:
+        with pytest.raises(NeverOffered, match="does not support Turbo"):
+            asyncio.run(card)
+    assert asked == ["turbo"]
+    assert [body for href, body in unit.written if href == FAN] == sent
+
+
+def test_numbered_speeds_are_named_as_the_unit_names_them(paired):
+    _, device = paired(board("Auto", "1", "2", "MAX", codes=["0", "31", "32", "35"]))
+    with pytest.raises(NeverOffered, match="advertises: Auto, 1, 2, MAX"):
+        asyncio.run(device._write("localthings_fan_mode", "high"))
 
 
 @pytest.mark.parametrize("language, words", [

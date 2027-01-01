@@ -30,6 +30,7 @@ from lib.const import (
 )
 from lib.owner_key import InvalidOwnerKey, OwnerKey
 from lib.registry import ac_mode_matrix
+from lib.registry.base import NeverOffered
 from lib.resources import read_identity
 
 # _repair_target is synchronous and raises before the handler can await anything, so
@@ -449,6 +450,8 @@ class ApplianceDriver(driver.Driver):
         for attempt in range(self._AC_ATTEMPTS):
             try:
                 await device.trigger_capability_listener(capability, value)
+            except NeverOffered:
+                raise       # such as Turbo on a unit without it: waiting adds nothing
             except Exception as exc:
                 # Distinguished from "accepted but did not stick" only in the log:
                 # both mean the setting is not in effect, and both are answered by

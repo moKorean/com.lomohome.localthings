@@ -455,7 +455,10 @@ def _write_fan(value, rep):
     code = codes.get(value)
     if code is None:
         if codes and value in FAN_ALIASES.values():
-            raise ValueNotAdvertised(value, list(codes))
+            # By the unit's own names where this app has none: some number their speeds.
+            names = (str(name).strip() for name in rep[FIELD_MODES_NAME])
+            raise ValueNotAdvertised(
+                value, [FAN_ALIASES.get(name.lower(), name) for name in names], lasting=True)
         return None
     return ["wind", "strength", "vs", "0"], {FIELD_MODES: code}
 

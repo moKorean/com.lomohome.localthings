@@ -485,7 +485,7 @@ def test_every_door_resource_is_kept_current(reach, modules):
     device = _paired(modules, {**KEY.to_store(), "read_mode": "per_href"})
     shown = {}
 
-    async def nothing(*_):
+    async def nothing(*_, **_k):
         return None
 
     async def show(capability, value):
