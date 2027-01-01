@@ -703,7 +703,10 @@ REGISTRY = Registry(
         Spec("measure_temperature.outdoor", HREF_MODE, _read_outdoor_temp,
              exists=_has_outdoor_temp,
              titles={"en": "Outdoor", "ko": "실외"}),
-        Spec("localthings_ac_mode", HREF_MODE, _read_mode, _write_mode),
+        # Given a mode while switched off, the unit switches itself on. Measured
+        # 2027-01-01 on one unit here, with Fan and with Cool.
+        Spec("localthings_ac_mode", HREF_MODE, _read_mode, _write_mode,
+             also_moves=(HREF_POWER,)),
         # Smart Cool Clean, the odor-controller self-clean. Both tokens are
         # present on all four units here (SmartCoolClean_Off,
         # ProgressSmartClean_0), and each capability is gated on its own token

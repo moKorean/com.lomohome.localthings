@@ -74,6 +74,9 @@ class Spec:
     # Read the value back after writing and fail if the appliance let it go. For
     # writes that have been acknowledged and dropped on real units.
     confirm: bool = False
+    # Other resources the appliance changes by itself when this one is written. Read
+    # again shortly after, because the push that says so can be lost.
+    also_moves: tuple[str, ...] = ()
 
     @property
     def writable(self) -> bool:

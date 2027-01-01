@@ -1,0 +1,193 @@
+"""An air conditioner that switches itself on, and an off that was never sent.
+
+Measured 2027-01-01 on an air conditioner here, over the capability values a user
+sets: switched off, then given a mode two seconds later, the unit switched itself on.
+This app went on believing it was off, answered 21 requests to switch it off with a
+success and sent none of them, until the next scheduled poll read the truth.
+"""
+
+import asyncio
+import importlib
+import sys
+import types
+
+import pytest
+
+from lib.registry import airconditioner
+
+POWER, MODE = "x.com.samsung.da.power", "x.com.samsung.da.modes"
+SETTLE_S = 0.05
+
+
+class _AirConditioner:
+    """Switches on when given a mode, as the unit did, and reports that by push."""
+
+    def __init__(self, power="Off", mode="Cool"):
+        self.resources = {
+            "/power/vs/0": {POWER: power},
+            "/mode/vs/0": {MODE: [mode], "x.com.samsung.da.supportedModes": [
+                "AIComfort", "Auto", "Cool", "Dry", "Fan"]},
+        }
+        self.written, self.read, self.pushes, self.unreadable = [], [], True, False
+        self.notify = None
+
+    async def write(self, path, body):
+        href = "/" + "/".join(path)
+        self.written.append((href, body))
+        self.resources[href] = self.resources[href] | body
+        if href == "/mode/vs/0":
+            self.resources["/power/vs/0"] = {POWER: "On"}
+            if self.pushes:
+                self.notify("/power/vs/0", {POWER: "On"})
+        return {"controlResponse": {"result": True}}
+
+    async def read_resource(self, path):
+        href = "/" + "/".join(path)
+        self.read.append(href)
+        if self.unreadable:
+            raise TimeoutError
+        return dict(self.resources[href])
+
+    @property
+    def powered(self):
+        return self.resources["/power/vs/0"][POWER]
+
+    def switched(self):
+        return [body[POWER] for href, body in self.written if href == "/power/vs/0"]
+
+
+@pytest.fixture
+def build(monkeypatch):
+    stub, runtime = types.ModuleType("homey"), types.ModuleType("homey.device")
+    runtime.Device = type("Device", (), {})
+    stub.device = runtime
+    monkeypatch.setitem(sys.modules, "homey", stub)
+    monkeypatch.setitem(sys.modules, "homey.device", runtime)
+    module = importlib.import_module("lib.appliance.device")
+    monkeypatch.setattr(module, "WRITE_SETTLE_S", SETTLE_S)
+
+    def make(unit):
+        device = object.__new__(type("Device", (module.ApplianceDevice,), {}))
+        device._registry = airconditioner.REGISTRY
+        device._resources = {href: dict(rep) for href, rep in unit.resources.items()}
+        device._language, device._owner_key = "en", None
+        device._settling, device._rereads, device._previous = {}, {}, {}
+        device._notified, device._tasks, device._last_notify_at = set(), set(), 0.0
+        device._session, unit.notify = unit, device._on_notification
+        device.log = lambda *_: None
+        device.shown = {"onoff": unit.powered == "On"}
+        device.get_capabilities = lambda: ["onoff", "localthings_ac_mode"]
+        device.get_capability_value = lambda capability: device.shown.get(capability)
+
+        async def show(capability, value):
+            device.shown[capability] = value
+
+        async def quiet(*_a, **_k):
+            return None
+
+        device.set_capability_value = show
+        device._trigger = quiet
+        return device
+
+    return make
+
+
+async def _quiet(device):
+    while device._tasks:
+        await asyncio.gather(*device._tasks)
+
+
+def test_off_reaches_a_unit_that_a_mode_switched_back_on(build):
+    """The sequence as it happened: off, a mode inside the settle window, off."""
+    unit = _AirConditioner(power="On", mode="Fan")
+    device = build(unit)
+
+    async def run():
+        await device._write("onoff", False)
+        await device._write("localthings_ac_mode", "Cool")
+        assert unit.powered == "On"
+        await device._write("onoff", False)
+
+    asyncio.run(run())
+    assert unit.switched() == ["Off", "Off"]
+    assert unit.powered == "Off"
+
+
+@pytest.mark.parametrize("pushes", [True, False], ids=["pushed", "push lost"])
+def test_homey_shows_the_unit_on_soon_after_a_mode_switched_it_on(build, pushes):
+    unit = _AirConditioner(power="On", mode="Fan")
+    unit.pushes = pushes
+    device = build(unit)
+
+    async def run():
+        await device._write("onoff", False)
+        await device._write("localthings_ac_mode", "Cool")
+        await asyncio.wait_for(_quiet(device), 2)
+
+    asyncio.run(run())
+    assert device.shown["onoff"] is True
+    assert device._rereads == {}
+
+
+def test_a_notification_dropped_while_settling_is_not_lost(build):
+    """Any resource: the change is made at the unit, right after a write to it."""
+    unit = _AirConditioner(power="Off")
+    device = build(unit)
+
+    async def run():
+        await device._write("onoff", True)
+        unit.resources["/power/vs/0"] = {POWER: "Off"}
+        unit.notify("/power/vs/0", {POWER: "Off"})
+        assert device.shown["onoff"] is True
+        await asyncio.wait_for(_quiet(device), 2)
+
+    asyncio.run(run())
+    assert device.shown["onoff"] is False
+
+
+def test_a_late_reading_does_not_undo_a_newer_write(build):
+    """The reading was taken before the write and arrives after it."""
+    unit = _AirConditioner(power="On")
+    device = build(unit)
+    take = unit.read_resource
+
+    async def slow(path):
+        taken = await take(path)
+        if len(unit.read) == 1:
+            await device._write("onoff", False)
+        return taken
+
+    unit.read_resource = slow
+
+    async def run():
+        device._reread_later("/power/vs/0", 0)
+        await asyncio.wait_for(_quiet(device), 2)
+
+    asyncio.run(run())
+    assert device.shown["onoff"] is False
+    assert device._resources["/power/vs/0"][POWER] == "Off"
+
+
+def test_a_value_the_unit_really_holds_is_still_not_sent(build):
+    """It refuses those, which used to surface as an error nobody caused."""
+    unit = _AirConditioner(power="Off")
+    device = build(unit)
+    asyncio.run(device._write("onoff", False))
+    assert unit.written == []
+    assert unit.read == ["/power/vs/0"]
+    assert device.shown["onoff"] is False
+
+
+def test_an_off_is_sent_when_the_unit_cannot_be_read_first(build):
+    unit = _AirConditioner(power="Off")
+    unit.unreadable = True
+    device = build(unit)
+    asyncio.run(device._write("onoff", False))
+    assert unit.switched() == ["Off"]
+
+
+def test_a_changed_value_costs_no_extra_read(build):
+    unit = _AirConditioner(power="Off")
+    device = build(unit)
+    asyncio.run(device._write("onoff", True))
+    assert unit.read == []

@@ -141,6 +141,12 @@ rejection flag. Three separate bugs have come from trusting that reply:
   changed field. Folding it into the cache with `dict.update` replaced the whole
   list; see `_fold_write_into`.
 
+- **A skipped write is an acknowledgement too.** Given a mode while switched off, an
+  air conditioner here switches itself on (2027-01-01, twice, Fan and Cool). The push
+  saying so came inside the four seconds a resource ignores notifications after a
+  write, so the cache said off, and 21 requests to switch it off succeeded without one
+  being sent. `_write` now asks the appliance before it decides nothing needs sending.
+
 Confirm by reading back, and re-send when the appliance takes it back.
 
 **Speed is refused while the unit is powered off**, and the refusal is not in

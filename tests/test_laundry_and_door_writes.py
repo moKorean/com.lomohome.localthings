@@ -205,6 +205,11 @@ def test_a_value_without_a_name_is_shown_as_it_is(washer):
 
 def test_a_nudge_within_one_fahrenheit_degree_is_not_sent(washer):
     device = washer()
+
+    async def holds(path):
+        return dict(device._resources["/" + "/".join(path)])
+
+    device._session.read_resource = holds
     device._registry = appliances.REFRIGERATOR
     device._resources = {"/temperature/desired/cooler/0": {
         "temperature": 37, "range": [34, 44], "units": "F"}}

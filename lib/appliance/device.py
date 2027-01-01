@@ -221,6 +221,8 @@ class ApplianceDevice(device.Device):
         # notifications briefly, so a slow-settling device can't revert the value
         # that was just set.
         self._settling: dict = {}
+        # href -> monotonic time it is due to be read again. See `_reread_later`.
+        self._rereads: dict = {}
 
         # The certificate lives at app level, not in the device store, so
         # rotating it repairs every paired appliance at once instead of needing
@@ -248,6 +250,9 @@ class ApplianceDevice(device.Device):
     async def on_uninit(self) -> None:
         if self._poll_task is not None:
             self._poll_task.cancel()
+        # One of these may be waiting to read, which would open the session again.
+        for task in list(self._tasks):
+            task.cancel()
         await self._session.close()
 
     def _make_session(self, cert_pem, key_pem) -> Session:
@@ -482,7 +487,11 @@ answers none is a different case, and the living-room air conditioner here
         deadline = self._settling.get(href)
         if deadline and time.monotonic() < deadline:
             # Mid-settle after a write: the device may still be reporting the old
-            # value, which would undo the optimistic one.
+            # value, which would undo the optimistic one. It may also be reporting a
+            # real change, and nothing would repeat that before the next poll.
+            cached = self._resources.get(href) or {}
+            if {**cached, **rep} != cached:
+                self._reread_later(href, deadline)
             return
         if _replaces_on_notify(href):
             self._resources[href] = dict(rep)
@@ -494,6 +503,42 @@ answers none is a different case, and the living-room air conditioner here
         task = asyncio.create_task(self._apply_href(href))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+
+    def _reread_later(self, href: str, due: float) -> None:
+        """Read one resource again at `due`, or once it has settled if that is later.
+
+        For what a push cannot be relied on to say: a notification ignored because it
+        came right after a write, and a resource the appliance changes by itself when
+        another is written.
+        """
+        waiting = href in self._rereads
+        self._rereads[href] = max(due, self._rereads.get(href, due))
+        if waiting:
+            return
+        task = asyncio.create_task(self._reread(href))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _reread(self, href: str) -> None:
+        try:
+            while True:
+                due = max(self._rereads[href], self._settling.get(href, 0.0))
+                if (wait := due - time.monotonic()) > 0:
+                    await asyncio.sleep(wait)
+                    continue
+                rep = await self._session.read_resource(href.strip("/").split("/"))
+                # Written or asked for again while this was being read: what came back
+                # may be from before, so look once more.
+                if max(self._rereads[href], self._settling.get(href, 0.0)) <= due:
+                    break
+        except Exception as exc:
+            self.log(f"reading {href} again failed: {exc}")
+            return
+        finally:
+            self._rereads.pop(href, None)
+        if rep:
+            self._resources[href] = rep
+            await self._apply_href(href)
 
     async def _apply_href(self, href: str) -> None:
         if self._registry is None:
@@ -1286,6 +1331,23 @@ answers none is a different case, and the living-room air conditioner here
             capability=self._label(spec.capability),
             value=self._label_value(spec.capability, value)))
 
+    def _held(self, spec, value, rep, body):
+        """The value to show if `rep` already holds what is asked for, else None."""
+        try:
+            current = spec.read(rep, self._resources) if rep else None
+        except Exception:
+            current = None
+        if current is None or current == value:
+            return current
+        # Snapping can turn a different number into the one it already holds: 3.0 °C and
+        # 2.8 °C are both 37 °F, so a nudge of a Fahrenheit refrigerator's slider asks
+        # for nothing, and is refused like any other no-op. Numbers only — a command
+        # written back unchanged is still a command.
+        if (isinstance(value, (int, float)) and not isinstance(value, bool)
+                and _changes_nothing(rep, body)):
+            return current
+        return None
+
     async def _write(self, capability: str, value) -> None:
         # Pass the resources: a capability declared in both an OCF and a vendor
         # form must resolve to the one this appliance actually reports, or the
@@ -1329,32 +1391,24 @@ answers none is a different case, and the living-room air conditioner here
         # A write asking for the value the device already holds is refused
         # ("controlResponse result False"), which surfaced as a spurious error
         # whenever the requested value happened to match. Nothing needs sending.
-        if spec.confirm:
-            # The cache is not enough here: notifications get lost, and a cycle turned
-            # back at the panel would then pass for the one being asked for.
+        #
+        # The appliance has to say so itself. Notifications get lost, and the cache was
+        # once wrong about an air conditioner's power for three minutes, in which every
+        # request to switch it off ended here as a success and none was sent.
+        path_segs, body = payload
+        if spec.confirm or self._held(spec, value, rep, body) is not None:
             try:
                 rep = await self._session.read_resource(spec.href.strip("/").split("/"))
-                self._resources[spec.href] = rep
+                if rep:
+                    self._resources[spec.href] = rep
             except Exception as exc:
                 self.log(f"reading {spec.href} before the write failed: {exc}")
                 rep = {}
-        try:
-            current = spec.read(rep, self._resources) if rep else None
-        except Exception:
-            current = None
-        if current is not None and current == value:
-            await self.set_capability_value(capability, value)
-            return
+            held = self._held(spec, value, rep, body)
+            if held is not None:
+                await self.set_capability_value(capability, held)
+                return
 
-        path_segs, body = payload
-        # Snapping can turn a different number into the one it already holds: 3.0 °C and
-        # 2.8 °C are both 37 °F, so a nudge of a Fahrenheit refrigerator's slider asks
-        # for nothing, and is refused like any other no-op. Numbers only — a command
-        # written back unchanged is still a command.
-        if (current is not None and isinstance(value, (int, float))
-                and not isinstance(value, bool) and _changes_nothing(rep, body)):
-            await self.set_capability_value(capability, current)
-            return
         # Guard before sending: the notification for this write can arrive while
         # the device is still reporting the old value.
         self._settling["/" + "/".join(path_segs)] = time.monotonic() + WRITE_SETTLE_S
@@ -1365,6 +1419,10 @@ answers none is a different case, and the living-room air conditioner here
             raise RuntimeError(i18n.translate(
                 "error.write_rejected", self._language,
                 capability=self._label(capability), value=value))
+
+        for href in spec.also_moves:
+            if href in self._resources:
+                self._reread_later(href, time.monotonic() + WRITE_SETTLE_S)
 
         if spec.confirm:
             await self._confirm_write(spec, value)
