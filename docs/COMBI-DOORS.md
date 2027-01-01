@@ -30,8 +30,8 @@ and item 1 is raw cooler.
 
 ## Implementation and scope
 
-- Gate the door handling and new read-only fridge contact on model prefix
-  `TP1X_REF_21K`, exactly the two individual door paths above, and exactly two
+- The read-only fridge contact is on every refrigerator that lists `/door/cooler/0`.
+  Gate the door handling below on model prefix `TP1X_REF_21K`, exactly the two individual door paths above, and exactly two
   items (IDs 0 and 1) in the aggregate. The prefix was read from paired Homey settings.
 - Subscribe to both individual resources instead of the aggregate on that surface.
 - Publish the fridge contact and combined alarm from the same snapshot after three seconds

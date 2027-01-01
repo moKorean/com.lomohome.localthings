@@ -49,7 +49,8 @@ def test_nine_physical_positions_update_cooler_and_combined_alarm(index):
     }
 
 
-def test_only_the_measured_board_and_surface_get_the_new_capabilities():
+def test_only_the_measured_board_and_surface_is_handled_apart():
+    """The fridge contact itself is on every unit that lists `/door/cooler/0`."""
     data = resources()
     capabilities = appliances.REFRIGERATOR.capabilities(data)
     assert fridge_doors.COOLER_CAP in capabilities
@@ -58,9 +59,9 @@ def test_only_the_measured_board_and_surface_get_the_new_capabilities():
         other = copy.deepcopy(data)
         other["/information/vs/0"]["x.com.samsung.da.modelNum"] = model
         assert not fridge_doors.matches(other)
-        assert fridge_doors.COOLER_CAP not in appliances.REFRIGERATOR.capabilities(other)
     del data[fridge_doors.COOLER]
     assert not fridge_doors.matches(data)
+    assert fridge_doors.COOLER_CAP not in appliances.REFRIGERATOR.capabilities(data)
 
 
 def test_model_suffixes_do_not_change_the_board_prefix():
@@ -81,7 +82,6 @@ def test_third_door_keeps_existing_alarm(Device, per_door, aggregate):
             {"x.com.samsung.da.id": "2", "x.com.samsung.da.openState": "Open"}
         )
     assert not fridge_doors.matches(data)
-    assert fridge_doors.COOLER_CAP not in d._registry.capabilities(data)
     d._values = {"alarm_contact": False}
     assert fridge_doors.AGGREGATE in d._observable_hrefs()
     asyncio.run(d._apply(data))
@@ -108,6 +108,8 @@ def test_unknown_raw_state_does_not_clear_the_combined_alarm(bad):
 
 def device(Device):
     d = Device()
+    d.log = lambda *args: None  # The module may have been loaded over another stub.
+    d._owner_key = None
     d._registry = appliances.REFRIGERATOR
     d._resources = resources()
     d._door_timer = None
@@ -168,6 +170,13 @@ def test_subscriptions_follow_live_doors_but_other_models_are_unchanged(Device):
     assert set(d._observable_hrefs()) == fridge_doors.SOURCES
     d._resources["/information/vs/0"]["x.com.samsung.da.modelNum"] = "TP2X_REF_21K"
     assert fridge_doors.AGGREGATE in d._observable_hrefs()
+
+
+def test_an_owner_key_does_not_bring_the_aggregate_back(Device):
+    """With a key every door resource is subscribed, and this one never pushes."""
+    d = device(Device)
+    d._owner_key = object()
+    assert set(d._observable_hrefs()) == fridge_doors.SOURCES
 
 
 def test_recorded_push_sequence_updates_cooler_and_combined_alarm(Device, monkeypatch):
@@ -322,3 +331,33 @@ def test_uninit_cancels_a_pending_door_update(Device):
     asyncio.run(d.on_uninit())
     assert timer.cancelled
     assert d._door_timer is None
+
+
+def test_uninit_stops_a_door_read_that_is_still_waiting(Device, monkeypatch):
+    """It would otherwise open a new session to an appliance that was just let go."""
+    d, clock = device(Device), Clock()
+    d._poll_task = None
+    events = []
+
+    class Session:
+        async def read_resource(self, _path):
+            events.append("waiting")
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            events.append("connected")
+
+        async def close(self):
+            events.append("closed")
+
+    d._session = Session()
+
+    async def run():
+        monkeypatch.setattr(asyncio, "get_running_loop", lambda: clock)
+        d._on_notification(fridge_doors.COOLER, {"openState": "Open"})
+        clock.timers[0].callback()
+        await asyncio.sleep(0)
+        await d.on_uninit()
+        await asyncio.gather(*d._tasks, return_exceptions=True)
+
+    asyncio.run(run())
+    assert events == ["waiting", "closed"]

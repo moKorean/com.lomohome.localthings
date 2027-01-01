@@ -253,6 +253,9 @@ class ApplianceDevice(device.Device):
         if self._door_timer is not None:
             self._door_timer.cancel()
             self._door_timer = None
+        if self._door_task is not None:
+            # Waiting for its turn, it would open a new session after the close below.
+            self._door_task.cancel()
         if self._poll_task is not None:
             self._poll_task.cancel()
         await self._session.close()

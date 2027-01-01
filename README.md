@@ -441,7 +441,9 @@ them wrongly, and the app can only show what they say.
   door is closed.
 - A two-door fridge-freezer with a `TP1X_REF_21K` board gets no freezer contact. What it
   reports there is not the freezer door: opening only the fridge can read as the freezer
-  open. The combined contact still works, but can be up to five minutes late on this board.
+  open. The combined contact still works. On this board both contacts follow a door after
+  three seconds, so a door opened and shut again within that time may not show. A freezer
+  door left slightly ajar can read as closed.
 
 **A user report is not the same as verification**, and the air purifier row says so
 deliberately. "Verified on hardware" means someone here paired the appliance and read

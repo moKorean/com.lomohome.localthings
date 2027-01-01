@@ -84,7 +84,3 @@ def values(resources: dict) -> dict:
     elif cooler is False and freezer is False:
         combined = False
     return {COOLER_CAP: cooler, "alarm_contact": combined}
-
-
-def read_cooler(_rep, resources):
-    return values(resources)[COOLER_CAP]

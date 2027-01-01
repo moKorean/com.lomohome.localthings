@@ -7,5 +7,14 @@
   "getable": true,
   "setable": false,
   "uiComponent": "sensor",
-  "icon": "/assets/capabilities/mdi-fridge-outline.svg"
+  "icon": "/assets/capabilities/mdi-fridge-outline.svg",
+  "insights": true,
+  "insightsTitleTrue": {
+    "en": "Freezer door opened",
+    "ko": "냉동실 문 열림"
+  },
+  "insightsTitleFalse": {
+    "en": "Freezer door closed",
+    "ko": "냉동실 문 닫힘"
+  }
 }
