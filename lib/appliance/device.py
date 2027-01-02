@@ -192,6 +192,8 @@ class ApplianceDevice(device.Device):
     _NOT_KEPT = "error.not_kept"
     # Set on one that connects only when messages are kept short. See `probe.probe`.
     _fragmented = False
+    # (capability, value) that Homey would not take, each logged once.
+    _refused: frozenset = frozenset()
 
     def _read_store(self) -> None:
         """Where this appliance is and how it has to be reached."""
@@ -1397,7 +1399,17 @@ answers none is a different case, and the living-room air conditioner here
                 continue
             previous = self.get_capability_value(spec.capability)
             if previous != value:
-                await self.set_capability_value(spec.capability, value)
+                try:
+                    await self.set_capability_value(spec.capability, value)
+                except Exception as exc:
+                    # Homey raises for an enum value it does not have on its list. That must
+                    # not cost the rest of the poll: a washer that answered was shown as
+                    # unreachable, most likely for this (issue #16, not confirmed there).
+                    if (spec.capability, value) not in self._refused:
+                        self._refused |= {(spec.capability, value)}
+                        self.log(f"Homey did not take {spec.capability}={value!r}: "
+                                 f"{type(exc).__name__}: {exc}")
+                    continue
                 await self._note_on_timeline(spec.capability, previous, value)
             await self._maybe_trigger(spec.capability, value)
 
