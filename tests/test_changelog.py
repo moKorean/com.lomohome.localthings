@@ -36,6 +36,10 @@ LANGUAGES = ("en", "ko")
 # legitimately travel into the next entry. Each needs the reason, because the whole
 # value of the set is that it is checkable.
 UNPROMOTED = {
+    "1.9.0": (
+        "build 30 uploaded 2027-01-01 and offered on the test channel only; the store page "
+        "still showed 1.8.0 on 2027-01-02, so its news travels into 1.9.1"
+    ),
     "1.6.0": (
         "build 28 uploaded 2026-11-11, never promoted; the store page still showed "
         "1.3.0 later that day and the owner chose to go straight to 1.8.0. Its news "

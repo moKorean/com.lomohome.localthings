@@ -354,7 +354,7 @@ address changes:
 - One that is not found, because it is off or not back on the network yet, is searched for
   again after 5 minutes and then ever more rarely, down to once an hour, until it answers.
   **Repair** searches at once. No restart of the app is needed. This does not cover an
-  appliance that reports no usable serial number, or a TV that is off.
+  appliance that reports no usable serial number, or a TV the app shows as off.
 - The serial is checked on every poll, so **two identical units that swap addresses
   cannot end up driving each other** — the app fails rather than binding to the wrong
   appliance.
