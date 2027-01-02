@@ -68,8 +68,9 @@ Family Hub refrigerators and some LCD ovens and washer-dryers
 take a **per-appliance owner key** instead of a certificate. If you already have the key
 for a refrigerator, oven or laundry appliance, enter it while pairing (**Use an owner
 key**) or in **Repair**; no certificate is needed for it. Homey keeps the key without
-encryption. The app does not explain how to get one. None of this has been tried on
-hardware here yet.
+encryption. The app does not explain how to get one. One user has confirmed it on a
+dryer (DV90F09F4SU3). It has not been confirmed on a washer, a refrigerator or an
+oven, or tried on hardware here.
 
 ### Soundbars and TVs
 
